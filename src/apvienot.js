@@ -13,11 +13,12 @@ const vien = (a, b) => stabils(a) === stabils(b);
 const darijumaAtslega = (d) => d.arhivaKods || `${d.datums}|${d.summa}|${d.partneris || ''}|${d.info || ''}`;
 export const KOLEKCIJAS = {
   rekini: { atslega: (x) => x.id || `nr:${x.nr}`, nosaukums: (x) => `rēķins #${x.nr}` },
+  dzestieRekini: { atslega: (x) => x.id || `nr:${x.nr}`, nosaukums: (x) => `dzēstais rēķins #${x.nr}` },
   autorligumi: { atslega: (x) => x.id || `nr:${x.nr}`, nosaukums: (x) => `līgums ${x.nr || ''}`.trim() },
   pasutitaji: { atslega: (x) => x.id || `n:${x.nosaukums}`, nosaukums: (x) => `pasūtītājs ${x.nosaukums || ''}`.trim() },
   darijumi: { atslega: darijumaAtslega, nosaukums: (x) => `bankas darījums ${x.datums} ${x.summa} €` }
 };
-const KARTES = ['maksataji', 'gadi', 'samaksas', 'konti', 'izraksti'];          // atslēga → vērtība
+const KARTES = ['maksataji', 'gadi', 'samaksas', 'konti', 'izraksti', 'noteikumi'];          // atslēga → vērtība
 const NEMAINAMIE = ['versija', 'eksportets'];
 
 /** Viena vērtība trīspusēji. Atgriež { v } vai { konflikts: true }. */
@@ -33,7 +34,7 @@ function viens(b, l, a, irBaze) {
  * Atgriež { dati, konflikti: [{ kur, atslega, nosaukums, l, a }], kopsavilkums }.
  * Konfliktā rezultātā sākotnēji ir Drive vērtība; atrisinat() var izvēlēties pārlūka vērtību.
  */
-export function apvienot(baze, lok, att) {
+export function apvienot(baze, lok, att, gads = new Date().getFullYear()) {
   const irBaze = !!baze, b = baze || {}, konflikti = [];
   const kops = { noParluka: 0, noDrive: 0, dzesti: 0 };
   const rez = {};
@@ -65,7 +66,7 @@ export function apvienot(baze, lok, att) {
       const ir = (x) => Object.prototype.hasOwnProperty.call(x, k);
       if (ir(L) && ir(A)) {
         const r = viens(B[k], L[k], A[k], irBaze && ir(B));
-        if (r.konflikts) { o[k] = A[k]; konflikti.push({ kur: kart, atslega: k, nosaukums: ({ gadi: `${k}. gada dati`, samaksas: `nodokļu samaksas atzīme ${k}`, konti: `konta nosaukums ${k}`, izraksti: `izraksts ${k}` })[kart] || `maksātājs ${k}`, l: L[k], a: A[k] }); }
+        if (r.konflikts) { o[k] = A[k]; konflikti.push({ kur: kart, atslega: k, nosaukums: ({ gadi: `${k}. gada dati`, samaksas: `nodokļu samaksas atzīme ${k}`, konti: `konta nosaukums ${k}`, izraksti: `izraksts ${k}`, noteikumi: `${k}. gada noteikumi` })[kart] || `maksātājs ${k}`, l: L[k], a: A[k] }); }
         else o[k] = r.v;
       } else if (ir(L)) { if (!(irBaze && ir(B) && vien(B[k], L[k]))) o[k] = L[k]; }
       else if (!(irBaze && ir(B) && vien(B[k], A[k]))) o[k] = A[k];
@@ -73,7 +74,7 @@ export function apvienot(baze, lok, att) {
     rez[kart] = o;
   }
 
-  // Profils pa laukiem; nākamais rēķina numurs nekad nedrīkst atkārtot jau esošu numuru.
+  // Profils pa laukiem; nākamais rēķina numurs nekad nedrīkst atkārtot šajā gadā jau esošu numuru.
   const prof = {}, bp = b.profils || {}, lp = lok.profils || {}, ap = att.profils || {};
   for (const k of new Set([...Object.keys(ap), ...Object.keys(lp)])) {
     if (k === 'nakamaisNr') continue;
@@ -81,8 +82,13 @@ export function apvienot(baze, lok, att) {
     if (r.konflikts) { prof[k] = ap[k]; konflikti.push({ kur: 'profils', atslega: k, nosaukums: `rekvizīti: ${k}`, l: lp[k], a: ap[k] }); }
     else prof[k] = r.v;
   }
-  const maxNr = Math.max(0, ...rez.rekini.map((r) => Number(r.nr) || 0));
-  prof.nakamaisNr = Math.max(Number(lp.nakamaisNr) || 1, Number(ap.nakamaisNr) || 1, maxNr + 1);
+  // Trīspusēji (lai jaunā gadā sākta numerācija no 1 netiek atcelta); ja mainīts abās vietās — lielākais.
+  // Apakšējā robeža: lielākais šī gada numurs (rēķini un dzēstie ar neatbrīvotu numuru) + 1.
+  const nrGada = (x) => String(x.datums || '').slice(0, 4) === String(gads) ? Number(x.nr) || 0 : 0;
+  const maxNr = Math.max(0, ...rez.rekini.map(nrGada), ...(rez.dzestieRekini || []).filter((x) => !x.numursAtbrivots).map(nrGada));
+  const nr = viens(bp.nakamaisNr, lp.nakamaisNr, ap.nakamaisNr, irBaze);
+  const izv = nr.konflikts ? Math.max(Number(lp.nakamaisNr) || 1, Number(ap.nakamaisNr) || 1) : Number(nr.v) || 1;
+  prof.nakamaisNr = Math.max(izv, maxNr + 1);
   rez.profils = prof;
 
   // Pārējie lauki (rēķina paraugs, Drive piesaiste u. c.) kopumā.
@@ -96,8 +102,8 @@ export function apvienot(baze, lok, att) {
 
   // Divi dažādi rēķini ar vienu numuru (izrakstīti divās ierīcēs bez savienojuma) — jāparāda lietotājam.
   const pecNr = new Map();
-  for (const r of rez.rekini) pecNr.set(r.nr, [...(pecNr.get(r.nr) || []), r]);
-  const dubulti = [...pecNr.entries()].filter(([, x]) => x.length > 1).map(([nr]) => nr);
+  for (const r of rez.rekini) { const k = `${String(r.datums || '').slice(0, 4)}|${r.nr}`; pecNr.set(k, [...(pecNr.get(k) || []), r]); }
+  const dubulti = [...pecNr.entries()].filter(([, x]) => x.length > 1).map(([, x]) => x[0].nr);   // tas pats numurs citā gadā nav dubults
   return { dati: rez, konflikti, kopsavilkums: { ...kops, dubultiNumuri: dubulti } };
 }
 

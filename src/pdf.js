@@ -211,8 +211,9 @@ export async function rekinsPdf(r, profils, pasutitajs, fonti, logo = null) {
   return doc.baiti(katalogs, info);
 }
 
-/** Faila nosaukums kā līdzšinējos rēķinos: Vards_Uzvards_rekins_27_2026_Pasutitajs.pdf */
-export function pdfFailaVards(vards, r, pasutitajaNosaukums) {
+/** Rēķina faila nosaukums kā līdzšinējos rēķinos: Vards_Uzvards_rekins_27_2026_Pasutitajs.pdf (.xml — tas pats, cits paplašinājums). */
+export function rekinaFailaVards(vards, r, pasutitajaNosaukums, paplasinajums = 'pdf') {
   const s = (t, n = 40) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, n);
-  return `${s(vards) || 'rekins'}_rekins_${r.nr}_${r.datums.slice(0, 4)}_${s(pasutitajaNosaukums)}.pdf`;
+  return `${s(vards) || 'rekins'}_rekins_${r.nr}_${r.datums.slice(0, 4)}_${s(pasutitajaNosaukums)}.${paplasinajums}`;
 }
+export const pdfFailaVards = (vards, r, pasutitajaNosaukums) => rekinaFailaVards(vards, r, pasutitajaNosaukums, 'pdf');

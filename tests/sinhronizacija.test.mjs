@@ -12,6 +12,7 @@ test('Lēmumu tabula', () => {
   assert.equal(v('3', { version: '3' }, true), 'augsupieladet');
   assert.equal(v('3', { version: '5' }, false), 'lejupieladet');           // mainīts citā ierīcē
   assert.equal(v('3', { version: '5' }, true), 'izvele');                  // konflikts
+  assert.equal(v('3', { version: '3' }, false, false), 'lejupieladet');   // pārlūka dati pazuduši (cits logs pārrakstīja): ņem no Drive
 });
 
 /** Viltots Drive: faili atmiņā, versija palielinās ar katru izmaiņu. */
@@ -21,7 +22,7 @@ function viltotsDrive(epasts = 'anna@example.com') {
     SAKNES_MAPE: 'Grāmatvedība', DATU_FAILS: 'gramatvediba-dati.json', REZERVJU_MAPE: 'Rezerves kopijas', faili,
     aizmirsts: 0,
     pieslegties: async () => {}, aizmirstAtslegu: () => { d.aizmirsts++; }, kontaEpasts: async () => epasts,
-    mape: async (n, v = null) => { for (const [id, f] of faili) if (f.mape && f.name === n && f.vecaks === v) return id; const id = 'm' + ++nr; faili.set(id, { name: n, mape: true, vecaks: v }); return id; },
+    mape: async (n, v = null, izveidot = true) => { for (const [id, f] of faili) if (f.mape && f.name === n && f.vecaks === v) return id; if (!izveidot) return null; const id = 'm' + ++nr; faili.set(id, { name: n, mape: true, vecaks: v }); return id; },
     atrastFailu: async (n, m) => { for (const [id, f] of faili) if (!f.mape && f.name === n && f.vecaks === m) return { id, version: String(f.version) }; return null; },
     metadati: async (id) => { const f = faili.get(id); if (!f) throw Object.assign(new Error('nav'), { kods: 'nav' }); return { id, version: String(f.version) }; },
     lejupieladet: async (id) => faili.get(id).saturs,
@@ -142,4 +143,32 @@ test('Rezerves kopija Drive tiek veidota ne biežāk kā reizi dienā', async ()
   await A.s.savienot();
   for (let i = 2; i < 6; i++) { A.mainit((d) => d.rekini.push({ nr: i })); await A.s.sinhronizet(); }
   assert.equal([...D.faili.values()].filter((x) => !x.mape && x.name.startsWith('gramatvediba-dati 2026-11-23')).length, 1);
+});
+
+test('Tukšs pārlūks un Drive kontā nav datu: jautā; „citam kontam” neko neizveido un atsaista kontu', async () => {
+  const D = viltotsDrive('cits@example.com'), A = ierice(D, dati(), 'cits');
+  let atsaistits = 0;
+  const s2 = izveidotSinhronizatoru({ drive: D, meta: () => A.st.meta, rakstitMeta: (m) => { A.st.meta = m; }, dati: () => A.st.dati, aizstatDatus: (d) => { A.st.dati = d; },
+    uzTekstu: JSON.stringify, noTeksta: JSON.parse, jautat: async (j) => { A.st.jautats.push(j.virsraksts); return 'cits'; }, apstiprinat: async () => true,
+    atsaistitKontu: () => { atsaistits++; }, sodien: () => '2026-12-07', tagad: () => '2026-12-07T12:00:00.000Z' });
+  assert.equal(await s2.savienot(), 'atcelts');
+  assert.deepEqual(A.st.jautats, ['Šajā Google kontā rīka datu nav']);
+  assert.equal(D.faili.size, 0, 'nekas netika izveidots');
+  assert.deepEqual(A.st.meta, {});
+  assert.equal(atsaistits, 1);
+  assert.equal(D.aizmirsts, 1);
+});
+
+test('Tukšs pārlūks un tukšs Drive: „Sākt jaunu” izveido grāmatvedību', async () => {
+  const D = viltotsDrive(), A = ierice(D, dati(), 'jauns');
+  assert.equal(await A.s.savienot(), 'izveidot');
+  assert.ok(await D.atrastFailu('gramatvediba-dati.json', A.st.meta.mapesId));
+});
+
+test('Pārlūka dati pazuduši, bet versija sakrīt (cits logs pārrakstīja ar tukšu kopiju): ielādē no Drive', async () => {
+  const D = viltotsDrive(), A = ierice(D, dati([{ nr: 7 }]));
+  await A.s.savienot();
+  A.st.dati = dati();                                                  // tukša kopija, meta joprojām „sinhronizēts”
+  assert.equal(await A.s.sinhronizet(), 'lejupieladet');
+  assert.deepEqual(A.st.dati.rekini, [{ nr: 7 }]);
 });

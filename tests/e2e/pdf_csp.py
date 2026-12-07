@@ -13,7 +13,7 @@ def ok(c,t):
     print(('✓ ' if c else '✗ ')+t)
     if not c: kl.append(t)
 with sync_playwright() as p:
-    b=p.chromium.launch(); c=b.new_context(accept_downloads=True); c.add_init_script("sessionStorage.setItem('gramatvediba:bez-drive','1')"); pg=c.new_page()
+    b=p.chromium.launch(); c=b.new_context(accept_downloads=True); c.add_init_script("window.showSaveFilePicker=undefined;sessionStorage.setItem('gramatvediba:bez-drive','1')"); pg=c.new_page()
     c.on('console', lambda m: errs.append(m.text) if m.type=='error' else None)
     pg.on('console', lambda m: errs.append(m.text) if m.type=='error' else None)
     pg.goto('http://localhost:8126/'); pg.evaluate("d => localStorage.setItem('gramatvediba:dati', JSON.stringify(d))", dati)

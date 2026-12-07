@@ -53,7 +53,7 @@ def lapa(ctx):
 with sync_playwright() as p:
     b=p.chromium.launch()
     def ctx():
-        c=b.new_context(accept_downloads=True)
+        c=b.new_context(accept_downloads=True); c.add_init_script("window.showSaveFilePicker=undefined;")
         c.route('https://accounts.google.com/gsi/client', lambda r: r.fulfill(status=200, content_type='application/javascript', body=GIS))
         c.route('https://www.googleapis.com/**', drive)
         c.route('https://fonts.googleapis.com/**', lambda r: r.abort()); c.route('https://fonts.gstatic.com/**', lambda r: r.abort())

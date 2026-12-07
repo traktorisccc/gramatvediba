@@ -2,7 +2,7 @@
 
 Šis dokuments ir domāts tam, kurš rīku mainīs nākotnē: īpašniekam kopā ar Claude jaunā čatā vai jebkuram izstrādātājam. Tajā ir aprakstīts, **kā rīks uzbūvēts**, **kāpēc** daudzi lēmumi pieņemti tieši tā un **kā droši izlaist jaunu versiju**.
 
-Pēdējo reizi atjaunināts: versija **2026-11-25.4** (25.11.2026.).
+Pēdējo reizi atjaunināts: versija **2026-12-07.2** (07.12.2026.).
 
 > **Noteikums:** šo failu papildina katrā versijā, kurā mainās uzbūve, datu formāts, nodokļu loģika vai lēmumi. Ja kods un rokasgrāmata atšķiras, pareizs ir kods, un rokasgrāmata jāizlabo.
 
@@ -61,7 +61,8 @@ Rīks saimnieciskās darbības veicējam vispārējā nodokļu režīmā (Latvij
 | `sw.js` | Servisa skripts (PWA): visi faili kešā kā viena versija; jauna versija ieslēdzas tikai pēc „Atjaunot”. **Saraksts `FAILI` jāpapildina ar katru jaunu failu.** |
 | `manifest.json`, `ikonas/` | PWA manifests un ikonas (debeszils fons, G, dzeltens pikseļu zibens). |
 | `privatums.html` | Privātuma politika (Google prasa publicētai OAuth lietotnei). |
-| `rules/<gads>.json`, `rules/index.json` | Gada noteikumi: likmes, minimālā alga, neapliekamais minimums, D3/D rindu numuri. |
+| `rules/<gads>.json`, `rules/index.json` | Gada noteikumu **sākuma vērtības**: likmes, minimālā alga, neapliekamais minimums, D3/D rindu numuri; `parbaudit` — lauki, kas vēl nav apstiprināti oficiālos avotos. Lietotājs tos var labot Iestatījumos. |
+| `src/noteikumi.js` | Gada noteikumi = fails + lietotāja labojumi (`dati.noteikumi`); labojamo lauku saraksts (`LAUKI`), izmaiņas, ievades pārbaude, atgādinājums par nākamo gadu. |
 | `fonts/` | `GramatvedibaSans` (Liberation Sans 2.1.5 apakškopa, SIL OFL) rēķina PDF. Virsrakstu fonts lapā: Press Start 2P (Google Fonts). |
 | `src/app.js` | Visa saskarne: skati (Pārskats, Rēķini, Autorlīgumi, Banka, Žurnāls, Ceturkšņa ziņojums, Gada deklarācija, Iestatījumi), sākuma ekrāns, notikumi. Lielākais fails. |
 | `src/calc.js` | Aprēķinu kodols (tīras funkcijas): ienākumi pa mēnešiem, VSAOI, ceturkšņa ziņojums, D3, D lapa. |
@@ -73,6 +74,7 @@ Rīks saimnieciskās darbības veicējam vispārējā nodokļu režīmā (Latvij
 | `src/vidDeklaracija.js` | VID sagatavotās deklarācijas XML (EDS `DokIINGDv…`) nolasīšana (tikai skaitļi) un salīdzinājums ar rīka aprēķinu. |
 | `src/parskats.js`, `src/xlsx.js` | Excel pārskats grāmatvedim ar formulām; XLSX rakstītājs/lasītājs. |
 | `src/pdf.js` | Rēķina PDF (iegults fonts, kopējams teksts, logo). |
+| `src/rekinuSaraksts.js` | Rēķinu saraksts pa ceturkšņiem un mēnešiem; aizņemtu numuru pārbaude (tīras funkcijas). |
 | `src/rekinsHtml.js`, `src/summaVardiem.js` | Rēķina numura/summas formatēšana; summa vārdiem (LV ar locījumiem, EN). |
 | `src/eRekins.js` | E-rēķins XML (EN 16931 / Peppol BIS Billing 3.0). |
 | `src/hanzas.js` | Hanzas Perons Excel rēķina parauga aizpildīšana (lauki tiek atrasti pēc uzrakstiem). |
@@ -94,7 +96,8 @@ Viens JSON objekts (`src/glabatuve.js`, `TUKSI_DATI`). **Lauki tiek tikai pievie
 | `versija` | Datu formāta versija (1). |
 | `profils` | Lietotāja rekvizīti, logo (data URL), `nakamaisNr` (nākamais rēķina numurs; numerāciju restartē lietotājs pats). |
 | `pasutitaji[]` | `{ id, nosaukums, regNr, adrese{iela,pilseta,indekss,valsts}, epasts, konts, banka, bic, veidne: 'standarta'|'hanzas', budzetaIestade }` |
-| `rekini[]` | `{ id, nr, datums, termins, pasutitajsId, valoda, veids, ligumaNr, periods, pozicijas[{nosaukums,daudzums,cena}], nosutits, samaksatsCitur{datums}, pdfDrive, driveFails }` |
+| `rekini[]` | `{ id, nr, datums, termins, pasutitajsId, valoda, veids, ligumaNr, periods, pozicijas[{nosaukums,daudzums,cena}], nosutits, nosutitsKam ('e-adrese' = nosūtīts no latvija.gov.lv), samaksatsCitur{datums}, pdfDrive, driveFails }`. `pdfDrive`/`driveFails` = `{ id, saite, nosaukums, cels }` (`cels` = mape, kur fails ir, piem. `2026/Rēķini/12 decembris`). |
+| `dzestieRekini[]` | Dzēsto rēķinu pēdas: `{ id, nr, datums, pasutitajsId, summa, dzests, numursAtbrivots, faili[{id,nosaukums,parvietots}] }`. Ja `numursAtbrivots` = false, sarakstā pelēka rinda „#N dzēsts” un numurs netiek izmantots atkārtoti. Nekur citur (kopsummas, žurnāls, banka) netiek skaitīti. |
 | `autorligumi[]` | `{ id, nr, pasutitajsId, datums, summa, veids, izmaksatajsIetur, projekts, pdfDrive }` |
 | `darijumi[]` | Bankas darījumi un ar roku ievadītie: `{ arhivaKods, bankasKods?, konts?, datums, partneris, info, summa, valuta, virziens 'K'|'D', kategorija, saite{tips:'rekins'|'autorligums',kods,nr}?, veids?, nodokluGads? (VID maksājumiem), arRoku?, avots? }` |
 | `maksataji{}` | Atcerētās kategorijas: normalizēts maksātāja nosaukums → kategorija. |
@@ -102,6 +105,7 @@ Viens JSON objekts (`src/glabatuve.js`, `TUKSI_DATI`). **Lauki tiek tikai pievie
 | `samaksas{}` | Atzīmes „Iesniegts un samaksāts”: `'2026-C1'` (ceturkšņa VSAOI), `'2026-IIN'` → `{ zinots, maksajumi[{summa,datums}] }`; `'2025-norekinats'` → `{ datums }`. IIN atmaksa: `zinots` < 0, saņemtā atmaksa — maksājums ar mīnusu. |
 | `konti{}` | IBAN → `{ nosaukums }`. |
 | `izraksti{}` | `'IBAN|no|lidz'` → `{ konts, no, lidz }` — ielādētie izrakstu periodi. |
+| `noteikumi{}` | Gads → lietotāja gada noteikumu labojumi: tikai vērtības, kas atšķiras no sākuma vērtībām, + `bazesGads` (rīkā izveidotam gadam bez faila), `izveidots`, `parbaudits` (datums, kad saglabāts — tad „pārbaudi” atzīmes vairs nerāda). Apvienojas pa gadiem (`KARTES`). |
 | `hanzasBlanka` | Hanzas Perons Excel paraugs (base64). |
 | `drive` | Drive piesaiste (konts — viena konta slēdzene). |
 
@@ -113,12 +117,15 @@ Viens JSON objekts (`src/glabatuve.js`, `TUKSI_DATI`). **Lauki tiek tikai pievie
 
 ## 4. Glabāšana, Google Drive un sinhronizācija
 
-- **Drive mapes:** `Grāmatvedība/` ar `gramatvediba-dati.json`, `Rezerves kopijas/` un `<gads>/Rēķini`, `<gads>/Līgumi`, `<gads>/Bankas izraksti`, `<gads>/Atskaites`.
+- **Drive mapes:** `Grāmatvedība/` ar `gramatvediba-dati.json`, `Rezerves kopijas/` un `<gads>/Rēķini/<MM mēnesis>` (piem. `12 decembris`, pēc rēķina datuma), `<gads>/Rēķini/Dzēstie rēķini`, `<gads>/Līgumi`, `<gads>/Bankas izraksti`, `<gads>/Atskaites`.
+- **Rēķinu faili Drive (`arhivetRekinus`):** 1) esošo failu, kura `cels`/`nosaukums` neatbilst rēķinam (vecais izvietojums, mainīts datums vai nosaukuma formāts), pārvieto un pārdēvē (`drive.parvietot`, PATCH addParents/removeParents); 2) dzēsto rēķinu failus pārvieto uz „Dzēstie rēķini” — **Drive faili nekad netiek dzēsti**; 3) augšupielādē trūkstošos un labotos (`driveGaida`). Padarītais tiek saglabāts arī tad, ja vēlāk notiek kļūda.
 - **Atļauja `drive.file`:** rīks redz tikai paša izveidotos failus. Ar roku Drive iemestu failu rīks neredz.
 - **Piekļuves atslēga (token) tikai atmiņā**, nekad localStorage. `include_granted_scopes: false`, lai Drive atslēgai nepievienojas Gmail atļauja.
 - **Viena konta slēdzene:** datos ierakstīts Drive konts; ar citu kontu rīks atsakās strādāt, nevis klusi veido jaunu grāmatvedību.
+- **Tukšs konts:** ja pārlūkā datu nav un Drive kontā nav mapes „Grāmatvedība” vai datu faila, rīks jautā („Šajā Google kontā rīka datu nav”): „Pieslēgties citam kontam” neko Drive neizveido un noņem konta piesaisti; „Sākt jaunu grāmatvedību” izveido. Iemesli: cits konts vai mape pārvietota prom no „Mans disks” saknes (rīks to meklē tikai tur).
+- **Vairāki logi vienā pārlūkā** (cilne + PWA kopīgo localStorage, bet katram logam sava datu kopija atmiņā): `glabatuve.js` atceras pēdējo nolasīto/ierakstīto tekstu (`mainitsCitaLoga`). `storage` notikums → logs ielādē jaunos datus un pārzīmē (ja lietotājs tobrīd raksta — pēc tam). Saglabājot no novecojušas kopijas, rīks **nepārraksta**: ielādē jaunāko un lūdz atkārtot pēdējo darbību. Sinhronizācija vienmēr ņem svaigus datus (`svaigiDati`). Ja pārlūkā datu nav un nekas nav mainīts, sinhronizācija vienmēr lejupielādē no Drive (arī ja versija sakrīt).
 - **Sākuma ekrāns:** ja Drive nav pieslēgts šajā sesijā, vispirms liela poga „Pieslēgties Google Drive”, mazāka „Strādāt bez Drive” (izvēle der līdz cilnes aizvēršanai).
-- **Sinhronizācija (`sinhronizacija.js` → `apvienot.js`):** salīdzina Drive faila versiju. Ja dati mainīti abās vietās — **trīspusēja apvienošana pa ierakstiem** ar bāzi (pēdējā kopīgā versija). Kolekcijas pēc atslēgām: rēķini/līgumi/pasūtītāji pēc `id`, darījumi pēc `arhivaKods`; kartes (`maksataji`, `gadi`, `samaksas`, `konti`, `izraksti`) pa atslēgām; profils pa laukiem; `nakamaisNr` = max. Dzēšana tiek pārnesta tikai, ja bāze pierāda, ka ieraksts bija un otra puse to nemainīja; bez bāzes — tikai savienība. Lietotājam jautā tikai par ierakstiem, kas laboti abās vietās. Pirms pārrakstīšanas — rezerves kopija pārlūkā un Drive; Iestatījumos var atjaunot no Drive kopijas.
+- **Sinhronizācija (`sinhronizacija.js` → `apvienot.js`):** salīdzina Drive faila versiju. Ja dati mainīti abās vietās — **trīspusēja apvienošana pa ierakstiem** ar bāzi (pēdējā kopīgā versija). Kolekcijas pēc atslēgām: rēķini/līgumi/pasūtītāji pēc `id`, darījumi pēc `arhivaKods`; kartes (`maksataji`, `gadi`, `samaksas`, `konti`, `izraksti`) pa atslēgām; profils pa laukiem; `nakamaisNr` trīspusēji (ja mainīts abās vietās — lielākais), bet ne mazāk kā lielākais **šī gada** numurs + 1 — tā jaunā gadā sāktā numerācija no 1 netiek atcelta; dubulti numuri tiek meklēti tikai viena gada ietvaros. Dzēšana tiek pārnesta tikai, ja bāze pierāda, ka ieraksts bija un otra puse to nemainīja; bez bāzes — tikai savienība. Lietotājam jautā tikai par ierakstiem, kas laboti abās vietās. Pirms pārrakstīšanas — rezerves kopija pārlūkā un Drive; Iestatījumos var atjaunot no Drive kopijas.
 - **Jauna karte datos** (piemēram, `samaksas`) jāpievieno `KARTES` sarakstam `apvienot.js`, citādi tā apvienojas kā viens vesels lauks.
 
 ### Google Cloud
@@ -131,7 +138,14 @@ Viens JSON objekts (`src/glabatuve.js`, `TUKSI_DATI`). **Lauki tiek tikai pievie
 
 ## 5. Nodokļu loģika (ar pamatojumu)
 
-Visi aprēķini ir mehāniski, pēc konkrētā gada noteikumu faila; noapaļošana līdz centiem katrā solī kā EDS (`r2`).
+Visi aprēķini ir mehāniski, pēc konkrētā gada noteikumiem (`gadaNoteikumi` = `rules/<gads>.json` + lietotāja labojumi); noapaļošana līdz centiem katrā solī kā EDS (`r2`).
+
+### Gada noteikumi Iestatījumos (`noteikumi.js`)
+- Sadaļa „Gada noteikumi”: gada izvēle un 11 lauki (minimālā alga, VSAOI likme, pensiju likme, neapliekamais minimums, IIN likme, slieksnis, augstākā likme, attaisnoto izdevumu limits, dzīvības apdrošināšanas % un €, IIN viena maksājuma robeža) ar skaidrojumu un vietu, kur pārbaudīt.
+- **Aizslēgti pēc noklusējuma.** „🔒 Atslēgt labošanai” → „Saglabāt” (kopsavilkums „Minimālā alga 2027: 780 → 820” un apstiprinājums) vai „Atcelt”. Pēc saglabāšanas, atcelšanas vai aizejot no Iestatījumiem — atkal aizslēgts. Labotās vērtības atzīmētas „tavs labojums” (ar „atjaunot sākotnējo”), arī Excel lapā „Noteikumi”.
+- **Jauns gads:** „Izveidot <gads>. gada noteikumus” (no oktobra vai ja gads jau sācies bez noteikumiem) nokopē iepriekšējā gada skaitļus (`bazesGads` = tuvākais faila gads, D rindu numuri no tā), atver labošanai, visi lauki „pārbaudi”, vispirms minimālā alga.
+- **Atgādinājums** Pārskatā un Iestatījumos no 1. decembra, ja nākamajam gadam nav ne faila, ne rīkā izveidotu noteikumu (`vajagAtgadinajumu`).
+- Lietotāja labojums vienmēr ir pārāks par faila vērtību (arī ja vēlāk pievieno failu tam gadam).
 
 ### Ieņēmumi un normas
 - Ieņēmumi tiek uzskaitīti **naudas saņemšanas dienā** (bankas izraksta datums), nevis rēķina datumā.
@@ -178,6 +192,10 @@ Ja pēc atzīmēšanas aprēķins mainās (piemēram, vēlāk ielādēts ienāku
 - Numerācija viena visiem rēķiniem, automātiska; izskats atkarīgs no pasūtītāja veidnes („#22” vai „Nr. 025”). Termiņš = datums + 14 dienas.
 - **Standarta veidne:** PDF (logo, „Rēķins sagatavots elektroniski un ir derīgs bez paraksta”, summa vārdiem) + e-rēķins XML. Budžeta iestādēm XML saglabājas arī Drive.
 - **Hanzas Perons:** viņu Excel paraugs, ko lietotājs ielādē vienreiz; rīks aizpilda tikai noteiktās šūnas, atrodot tās pēc uzrakstiem.
+- **Faili un nosaukumi:** PDF un XML — `Vards_Uzvards_rekins_<nr>_<gads>_<Pasutitajs>.pdf/.xml` (`rekinaFailaVards`, `pdf.js`), tāpat arī Drive; Hanzas Perons — `blankasFailaVards`. Pogas PDF/XML/Excel: Chrome un Edge atver „Saglabāt kā” (`showSaveFilePicker`, saturs tiek sagatavots pēc vietas izvēles, jo logs jāatver uzreiz pēc klikšķa); Firefox un Safari šo logu lapai neļauj — tur parasta lejupielāde kā `application/octet-stream`, lai pārlūks failu neatvērtu cilnē.
+- **Saraksts:** pa ceturkšņiem un mēnešiem (jaunākie augšā), katrai grupai skaits un kopsumma (`grupetRekinus`). Budžeta iestādēm poga „Nosūtīts caur e-adresi” (atzīme, ko var atcelt).
+- **Dzēšana:** tikai neapmaksātu. Apstiprinājuma logā redzams, kuri Drive faili tiks pārvietoti uz „Dzēstie rēķini”. Pēdējā rēķina numurs tiek atbrīvots; citādi paliek `dzestieRekini` ieraksts un pelēka rinda.
+- **Numerācija:** numurs gadā nekad neatkārtojas (`aiznemtsNumurs`: rēķini un neatbrīvotie dzēstie). Jaunam rēķinam, ja nākamais numurs aizņemts, tiek piešķirts pirmais brīvais (ar paziņojumu). Iestatījumos „Nākamais rēķina nr.” nevar būt ≤ lielākajam šogad izmantotajam; jaunā gadā numerāciju var sākt no 1.
 - **Sūtīšana:** Gmail (`gmail.send`) no rīka loga ar labojamu Kam/Temats/Teksts; MIME ar pielikumu; galvenes aizsargātas pret injekcijām. Tīkla kļūda = „neskaidrs” iznākums (vēstule var būt aizgājusi) — rīks nesaka „nenosūtīts”, bet iesaka pārbaudīt „Nosūtītie”.
 
 ---
@@ -214,7 +232,7 @@ Lapas: **Kopsavilkums, Žurnāls** (pa ceturkšņiem ar SUBTOTAL), **Ceturkšņi
 |---|---|---|
 | Vienību testi | `npm test` (Node 20+) | VID metodiskie piemēri, aprēķini, banka, apvienošana, sinhronizācija, e-rēķins, PDF, XLSX, Gmail MIME, PWA failu saraksts, konti, filtri. |
 | Privātie vienību testi | `npm run test:privatie` | Ar īstiem datiem (tikai `private/`). |
-| Pārlūka testi | `python3 tests/e2e/palaist.py` | Playwright + Chromium; palaiž arī `private/e2e/`, ja tā ir. Vajag `pip install playwright openpyxl && playwright install chromium`, `poppler-utils`. Rezultāti un ekrānuzņēmumi: `$E2E_OUT` vai `<tmp>/gramatvediba-e2e/shots`. |
+| Pārlūka testi | `python3 tests/e2e/palaist.py` | Playwright + Chromium (testos `showSaveFilePicker` izslēgts, lai notiek parasta lejupielāde; „Saglabāt kā” testē ar viltotu `showSaveFilePicker`); palaiž arī `private/e2e/`, ja tā ir. Vajag `pip install playwright openpyxl && playwright install chromium`, `poppler-utils`. Rezultāti un ekrānuzņēmumi: `$E2E_OUT` vai `<tmp>/gramatvediba-e2e/shots`. |
 
 Pārlūka testi lieto viltotu Google (GIS, Drive, Gmail tiek aizstāti ar `page.route`), tāpēc īsts konts nav vajadzīgs. Pēc vizuālām izmaiņām apskati ekrānuzņēmumus (arī telefona platumā 390 px).
 
@@ -234,7 +252,7 @@ Pārlūka testi lieto viltotu Google (GIS, Drive, Gmail tiek aizstāti ar `page.
 
 ## 13. Ikgadējais darbs
 
-- **Janvārī:** jauns `rules/<gads>.json` (nokopē iepriekšējo un pārbaudi: `minimalaAlga`, `vsaoiLikme`, `pensijuLikme`, `iinLikme`, `iinSlieksnis`, `iinAugstaLikme`, `neapliekamaisMinimumsMenesi`, `dzivibasApdrosinasanaMaxDala`, `dzivibasApdrosinasanaMaxSumma`, `attaisnotieMaxPersonai`, `iinVienaMaksajumaRobeza`, `avots`). Avoti: VID metodiskie materiāli, likumi (likumi.lv). Pievieno gadu `rules/index.json` un failu `sw.js` sarakstam. Bez faila rīks rāda brīdinājumu un lieto tuvākā gada noteikumus.
+- **Decembrī/janvārī:** lietotājs var pats izveidot gada noteikumus Iestatījumos (sk. 5. sadaļu). Lai sākuma vērtības būtu gatavas visiem, jauns `rules/<gads>.json` (nokopē iepriekšējo un pārbaudi: `minimalaAlga`, `vsaoiLikme`, `pensijuLikme`, `iinLikme`, `iinSlieksnis`, `iinAugstaLikme`, `neapliekamaisMinimumsMenesi`, `dzivibasApdrosinasanaMaxDala`, `dzivibasApdrosinasanaMaxSumma`, `attaisnotieMaxPersonai`, `iinVienaMaksajumaRobeza`, `avots`, `parbaudit` — nepārbaudītie lauki). Avoti: VID metodiskie materiāli, likumi (likumi.lv). Pievieno gadu `rules/index.json` un failu `sw.js` sarakstam. Bez faila rīks rāda brīdinājumu un lieto tuvākā gada noteikumus.
 - **Pavasarī (deklarāciju laikā):** pārbaudi, vai D3 un D lapas rindu numuri EDS nav mainījušies (`d3Rindas`, `dRindas`), un vai VID XML formāts (`DokIINGDv…`) joprojām nolasās (vienību tests ar sintētisku XML + privātais ar īsto).
 - Rēķinu numerāciju (ja vajag) restartē lietotājs Iestatījumos.
 
@@ -245,7 +263,8 @@ Pārlūka testi lieto viltotu Google (GIS, Drive, Gmail tiek aizstāti ar `page.
 - Nav sava servera un ārēju bibliotēku (drošība, neatkarība, rīks strādā bez Claude).
 - Ieņēmumi pēc naudas saņemšanas datuma; neatpazīts ienākums nekad netiek klusi izslēgts.
 - Izmaksātāja ieturētie un AKKA/LAA ienākumi nav saimnieciskās darbības ieņēmumi (sk. 5. sadaļu).
-- Sinhronizācija apvieno, nevis pārraksta; dzēšana tikai ar bāzes pierādījumu.
+- Sinhronizācija apvieno, nevis pārraksta; dzēšana tikai ar bāzes pierādījumu. Novecojis logs nekad nepārraksta jaunākus datus.
+- Rīks Drive failus nedzēš, tikai pārvieto (dzēstie rēķini → „Dzēstie rēķini”).
 - Datu lauki tikai tiek pievienoti.
 - Attaisnotos izdevumus rīkā neievada (tie nāk no VID XML).
 - Žurnālam paliek rīka kolonnu izkārtojums (nevis VID 24 ailes); `.xlsx`, nevis `.xls`.
@@ -265,6 +284,8 @@ Pārlūka testi lieto viltotu Google (GIS, Drive, Gmail tiek aizstāti ar `page.
 
 ## Versiju vēsture (īsi)
 
+- **2026-12-07.2** — gada noteikumi Iestatījumos (aizslēgti, labošana ar kopsavilkumu, „tavs labojums”, jauna gada izveide, atgādinājums no 1. decembra); `rules/2027.json` (820 € / 570 €, nepārbaudītie lauki atzīmēti); numerācijas restarts jaunā gadā drošs arī apvienojot. Kopā ar 2026-12-07.1 (nepublicēta atsevišķi):
+- **2026-12-07.1** — vairāku logu aizsardzība (cilne + PWA); jautājums, ja Google kontā nav datu; „Saglabāt kā” (Chrome/Edge) un lejupielāde bez atvēršanas; vienoti PDF/XML nosaukumi; Drive mapes pa mēnešiem ar esošo failu pārvietošanu; dzēstie rēķini (mape Drive, pelēka rinda, `dzestieRekini`); numerācijas pārbaude; „Nosūtīts caur e-adresi”; saraksts pa ceturkšņiem un mēnešiem.
 - **2026-11-25.4** — bankas meklēšana un filtri; vairāki konti un izrakstu periodi; ienākums ar roku; atzīmes „Iesniegts un samaksāts” ceturkšņiem un IIN; kopsavilkums ar IIN atmaksu; „Ar VID viss norēķināts”; kolonna „Nodokļi jau samaksāti”; pārlūka testi repozitorijā; šī rokasgrāmata.
 - **2026-11-25.1–.3** — droša sinhronizācija ar apvienošanu, sākuma ekrāns, PWA, VID XML imports un „Kā aizpildīt EDS”; žurnāla galvene paliek redzama.
 - **24.11.2026.** — Gmail sūtīšana, žurnāla sadaļa, rēķinu meklēšana, dizains.

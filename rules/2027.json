@@ -1,0 +1,41 @@
+{
+  "gads": 2027,
+  "avots": "Minimālā alga 820 € (MK noteikumi Nr. 656, no 01.01.2027.) un neapliekamais minimums 570 € (likums „Par iedzīvotāju ienākuma nodokli”), IIN 25,5 % / 33 % virs 105 300 € — pārbaudīts 07.12.2026. Pārējās vērtības pārņemtas no 2026. gada: pārbaudi, kad publicēti 2027. gada VID metodiskie materiāli. D rindu numuri jāpārbauda EDS 2028. gada pavasarī.",
+  "parbaudit": [
+    "vsaoiLikme",
+    "pensijuLikme",
+    "attaisnotieMaxPersonai",
+    "dzivibasApdrosinasanaMaxDala",
+    "dzivibasApdrosinasanaMaxSumma",
+    "iinVienaMaksajumaRobeza"
+  ],
+  "minimalaAlga": 820,
+  "vsaoiLikme": 31.07,
+  "pensijuLikme": 10,
+  "iinLikme": 25.5,
+  "iinSlieksnis": 105300,
+  "iinAugstaLikme": 33,
+  "neapliekamaisMinimumsMenesi": 570,
+  "dzivibasApdrosinasanaMaxDala": 10,
+  "dzivibasApdrosinasanaMaxSumma": 4000,
+  "attaisnotieMaxPersonai": 600,
+  "iinVienaMaksajumaRobeza": 640,
+  "d3Rindas": {
+    "ienemumi": "5",
+    "izdevumi": "6",
+    "apliekamie": "8"
+  },
+  "dRindas": {
+    "apliekamie": "1",
+    "vsaoi": "6",
+    "attaisnotie": "8",
+    "dzivibasApdr": "9",
+    "attaisnotieKopa": "10",
+    "neapliekamais": "11",
+    "nodoklis": "18",
+    "citiNodokli": "19",
+    "ieturetais": "23",
+    "maksajams": "24",
+    "parmaksa": "25"
+  }
+}

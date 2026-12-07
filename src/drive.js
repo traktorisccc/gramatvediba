@@ -121,13 +121,27 @@ export const kopet = (id, nosaukums, mapesId) =>
  * Saglabā failu mapē pēc ceļa (piem. ['2026', 'Rēķini']) zem saknes mapes; ja tāda nosaukuma fails jau ir, to pārraksta.
  * kesh: { 'ceļš': mapesId } — lai katru reizi nemeklētu mapes; kļūdas gadījumā kešu notīra un mēģina vēlreiz.
  */
+/** Mapes id pēc ceļa zem saknes mapes (trūkstošās izveido). kesh: { 'ceļš': id }. */
+export async function mapePecCela(saknesId, cels, kesh = {}) {
+  let vecaks = saknesId, atslega = '';
+  for (const dala of cels) {
+    atslega = atslega ? `${atslega}/${dala}` : dala;
+    vecaks = kesh[atslega] || (kesh[atslega] = await mape(dala, vecaks));
+  }
+  return vecaks;
+}
+
+/** Pārvieto failu uz citu mapi (un, ja dots, pārdēvē). Fails netiek dzēsts. Atgriež { id, webViewLink }. */
+export async function parvietot(id, mapesId, nosaukums) {
+  const m = await pieprasit(`${API}/files/${encodeURIComponent(id)}?fields=parents`);
+  const nonemt = (m.parents || []).filter((p) => p !== mapesId).join(',');
+  return pieprasit(`${API}/files/${encodeURIComponent(id)}?addParents=${encodeURIComponent(mapesId)}${nonemt ? `&removeParents=${encodeURIComponent(nonemt)}` : ''}&fields=id,webViewLink`,
+    { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nosaukums ? { name: nosaukums } : {}) });
+}
+
 export async function saglabatMape(saknesId, cels, nosaukums, saturs, tips, kesh = {}) {
   const meginat = async () => {
-    let vecaks = saknesId, atslega = '';
-    for (const dala of cels) {
-      atslega = atslega ? `${atslega}/${dala}` : dala;
-      vecaks = kesh[atslega] || (kesh[atslega] = await mape(dala, vecaks));
-    }
+    const vecaks = await mapePecCela(saknesId, cels, kesh);
     const esošs = await atrastFailu(nosaukums, vecaks);
     return esošs ? atjaunotFailu(esošs.id, saturs, tips) : izveidotFailu(nosaukums, vecaks, saturs, tips);
   };

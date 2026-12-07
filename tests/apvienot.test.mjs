@@ -41,3 +41,23 @@ test('labots pārlūkā, dzēsts Drive → konflikts; atrisinat ievēro izvēli'
   assert.deepEqual(atrisinat(r2, 'parluks').rekini, []);
   assert.deepEqual(atrisinat(r2, 'drive').rekini.map((x) => x.summa), [3]);
 });
+
+test('jaunā gadā numerācija no 1 netiek atcelta apvienojot; tas pats numurs citā gadā nav dubults', () => {
+  const vecie = [{ id: 'a', nr: 31, datums: '2026-12-07' }];
+  const b = D({ rekini: vecie, profils: { vards: 'A', nakamaisNr: 32 } });
+  const l = D({ rekini: [...vecie, { id: 'j', nr: 1, datums: '2027-01-10' }], profils: { vards: 'A', nakamaisNr: 2 } });   // restartēts šeit
+  const a = D({ rekini: vecie, profils: { vards: 'B', nakamaisNr: 32 } });                                               // citā ierīcē mainīts tikai vārds
+  const r = apvienot(b, l, a, 2027);
+  assert.equal(r.dati.profils.nakamaisNr, 2);
+  const r2 = apvienot(b, D({ rekini: [...vecie, { id: 'x', nr: 31, datums: '2027-02-01' }] }), a, 2027);
+  assert.deepEqual(r2.kopsavilkums.dubultiNumuri, []);
+  // tas pats gads: numurs nedrīkst atkārtot esošo
+  const r3 = apvienot(b, D({ rekini: vecie, profils: { vards: 'A', nakamaisNr: 5 } }), a, 2026);
+  assert.equal(r3.dati.profils.nakamaisNr, 32);
+});
+
+test('gada noteikumu labojumi apvienojas pa gadiem', () => {
+  const b = D({ noteikumi: {} });
+  const r = apvienot(b, D({ noteikumi: { 2027: { minimalaAlga: 830 } } }), D({ noteikumi: { 2026: { vsaoiLikme: 31 } } }));
+  assert.deepEqual(r.dati.noteikumi, { 2027: { minimalaAlga: 830 }, 2026: { vsaoiLikme: 31 } });
+});

@@ -6,7 +6,7 @@ import { eRekinsXml } from './eRekins.js';
 import { rekinaKopsumma, rekinaNumursTeksts, rekinaNumursId, naudaLv, datumsLv } from './rekinsHtml.js';
 import { sadalitRekvizitus } from './rekviziti.js';
 import { gadaParskats, VID_MAKSAJUMS } from './parskats.js';
-import { ieladet, saglabat, eksportet, importet, TUKSI_DATI } from './glabatuve.js';
+import { ieladet, saglabat, eksportet, importet, TUKSI_DATI, ATSLEGA as DATU_ATSLEGA, mainitsCitaLoga } from './glabatuve.js';
 import * as drive from './drive.js';
 import { izveidotSinhronizatoru, datuApraksts } from './sinhronizacija.js';
 import { filtretRekinus, filtrsAktivs, filtretDarijumus, darijumuFiltrsAktivs } from './meklesana.js';
@@ -16,7 +16,9 @@ import { zurnals, IETURETIE } from './zurnals.js';
 import { lasitVidDeklaraciju, gadaLauki, salidzinat } from './vidDeklaracija.js';
 import { VERSIJA } from './versija.js';
 import { parbauditBlanku, aizpilditBlanku, blankasFailaVards, bankasNosaukums } from './hanzas.js';
-import { rekinsPdf, pdfFailaVards } from './pdf.js';
+import { rekinsPdf, pdfFailaVards, rekinaFailaVards } from './pdf.js';
+import { grupetRekinus, aiznemtsNumurs, lielakaisNumurs } from './rekinuSaraksts.js';
+import { gadaNoteikumi as noteikumiGadam, LAUKI as NOTEIKUMU_LAUKI, jaunsIeraksts, izmainas, parbauditVertibu, vajagAtgadinajumu } from './noteikumi.js';
 
 // ---------- Pamata palīgi ----------
 const $ = (s, el = document) => el.querySelector(s);
@@ -84,10 +86,11 @@ function rakstitDriveMeta(m) { try { localStorage.setItem(DRIVE_ATSLEGA, JSON.st
 let driveKluda = '', sinhTaimeris = null;
 const BAZE = 'gramatvediba:sinh-baze';      // pēdējā ar Drive kopīgā versija (trīspusējai apvienošanai)
 const sinh = izveidotSinhronizatoru({
-  drive, meta: driveMeta, rakstitMeta: rakstitDriveMeta, dati: () => dati,
+  drive, meta: driveMeta, rakstitMeta: rakstitDriveMeta, dati: () => svaigiDati(),
   aizstatDatus: (d) => { saglabat(d); dati = ieladet(); kess = {}; radit(); },
   lokalaRezerve: (d) => { try { localStorage.setItem('gramatvediba:dati-pirms-drive', JSON.stringify(d)); } catch { /* nav vietas */ } },
-  piesaistitKontu: (e) => { if (dati.drive?.konts !== e) { dati.drive = { konts: e }; saglabat(dati); } },
+  piesaistitKontu: (e) => { svaigiDati(); if (dati.drive?.konts !== e) { dati.drive = { konts: e }; saglabat(dati); } },
+  atsaistitKontu: () => { svaigiDati(); if (dati.drive) { delete dati.drive; saglabat(dati); } radit(); },
   uzTekstu: eksportet, noTeksta: importet, jautat: dialogs, apstiprinat: (teksts) => dialogs({ virsraksts: 'Google Drive', teksts, pogas: [{ id: 'ja', teksts: 'Jā' }, { id: 'ne', teksts: 'Nē' }] }).then((x) => x === 'ja'),
   baze: () => { try { return JSON.parse(localStorage.getItem(BAZE) || 'null'); } catch { return null; } },
   rakstitBazi: (d) => { try { localStorage.setItem(BAZE, JSON.stringify(d)); } catch { /* nav vietas: apvienošana būs divpusēja */ } },
@@ -138,10 +141,11 @@ async function logoPikseli(url) {
   logoKesh = { url, v: { platums: w, augstums: hh, rgb, alfa: caursp ? alfa : null } };
   return logoKesh.v;
 }
+const rekinaPdfVards = (r) => pdfFailaVards(dati.profils.vards, r, pasutitajs(r.pasutitajsId).nosaukums);
 async function rekinaPdfFails(r) {
   const p = pasutitajs(r.pasutitajsId);
   const saturs = await rekinsPdf(r, dati.profils, p, await fonti(), await logoPikseli(dati.profils.logo).catch(() => null));
-  return { nosaukums: pdfFailaVards(dati.profils.vards, r, p.nosaukums), saturs, tips: 'application/pdf' };
+  return { nosaukums: rekinaPdfVards(r), saturs, tips: 'application/pdf' };
 }
 /** Kādi faili rēķinam glabājas Drive: Hanzas Perons — Excel; pārējiem PDF; budžeta iestādei arī e-rēķins XML. */
 function vajadzigieFaili(r) {
@@ -156,13 +160,56 @@ async function rekinaArhivaFails(r, veids) {
     return { nosaukums: blankasFailaVards(dati.profils.vards, r.datums, r.nr), saturs: await aizpilditBlanku(noBase64(dati.hanzasBlanka.fails), r, dati.profils), tips: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
   }
   if (veids === 'pdf') return rekinaPdfFails(r);
-  const { nr, xml } = rekinaXml(r);
-  return { nosaukums: `Rekins_${nr}_${slugs(p.nosaukums)}.xml`, saturs: xml, tips: 'application/xml' };
+  return { nosaukums: rekinaFailaNosaukums(r, 'xml'), saturs: rekinaXml(r).xml, tips: 'application/xml' };
 }
 const failaLauks = (veids) => veids === 'pdf' ? 'pdfDrive' : 'driveFails';
-/** Augšupielādē rēķinu failus, kuru Drive vēl nav vai kas ir novecojuši (rēķins labots). */
+// Rēķinu faili Drive: <gads>/Rēķini/<MM mēnesis> (pēc rēķina datuma); dzēsto rēķinu faili — <gads>/Rēķini/Dzēstie rēķini.
+const DZESTO_MAPE = 'Dzēstie rēķini';
+const menesaMape = (iso) => `${iso.slice(5, 7)} ${MENESI[Number(iso.slice(5, 7)) - 1]}`;
+const rekinaCels = (r) => [r.datums.slice(0, 4), 'Rēķini', menesaMape(r.datums)];
+const dzestoCels = (x) => [(x.datums || sodien()).slice(0, 4), 'Rēķini', DZESTO_MAPE];
+/** Faila nosaukums pēc veida: pdf, xml (abi kā līdzšinējie PDF rēķini) vai xlsx (Hanzas Perons paraugs). */
+function rekinaFailaNosaukums(r, veids) {
+  return veids === 'xlsx' ? blankasFailaVards(dati.profils.vards, r.datums, r.nr) : rekinaFailaVards(dati.profils.vards, r, pasutitajs(r.pasutitajsId).nosaukums, veids);
+}
+const driveIeraksts = (j, nosaukums, cels, veca = {}) => ({ id: j.id, saite: j.webViewLink || veca.saite || '', nosaukums, cels: cels.join('/') });
+/** Pārvieto Drive failu uz mapi pēc ceļa. Atgriež Drive atbildi vai null, ja faila Drive vairs nav. */
+async function parvietotDrive(id, cels, nosaukums) {
+  const meginat = async () => drive.parvietot(id, await drive.mapePecCela(driveMeta().mapesId, cels, mapjuKesh), nosaukums);
+  try { return await meginat(); }
+  catch (e) {
+    if (e.kods !== 'nav') throw e;
+    for (const k of Object.keys(mapjuKesh)) delete mapjuKesh[k];          // varbūt novecojis mapju kešs
+    try { return await meginat(); } catch (e2) { if (e2.kods === 'nav') return null; throw e2; }
+  }
+}
+/**
+ * Rēķinu faili Drive: 1) esošos pārvieto uz pareizo mēneša mapi un vienoto nosaukumu (arī pēc datuma maiņas);
+ * 2) dzēsto rēķinu failus pārvieto uz „Dzēstie rēķini”; 3) augšupielādē trūkstošos vai novecojušos (rēķins labots).
+ */
 async function arhivetRekinus() {
+  if (!driveGatavs()) return;
   let mainits = false;
+  try { mainits = await arhivetRekinusSoli(); }
+  finally { if (mainits || arhivetRekinus.mainits) { arhivetRekinus.mainits = false; saglabatDati(); if (location.hash === '#rekini' && !rekinaForma) radit(); } }   // neskar formu, kurā raksta
+}
+async function arhivetRekinusSoli() {
+  const atz = () => { arhivetRekinus.mainits = true; };            // padarītais tiek saglabāts arī tad, ja vēlāk notiek kļūda
+  let mainits = false;
+  for (const r of dati.rekini) for (const lauks of ['pdfDrive', 'driveFails']) {
+    const f = r[lauks]; if (!f?.id) continue;
+    const veids = lauks === 'pdfDrive' ? 'pdf' : pasutitajs(r.pasutitajsId).veidne === 'hanzas' ? 'xlsx' : 'xml';
+    const cels = rekinaCels(r), nos = rekinaFailaNosaukums(r, veids);
+    if (f.cels === cels.join('/') && f.nosaukums === nos) continue;
+    const j = await parvietotDrive(f.id, cels, nos);
+    if (j) r[lauks] = driveIeraksts(j, nos, cels, f); else delete r[lauks];   // faila vairs nav: tiks izveidots no jauna
+    mainits = true; atz();
+  }
+  for (const x of dati.dzestieRekini || []) for (const f of x.faili || []) {
+    if (f.parvietots) continue;
+    await parvietotDrive(f.id, dzestoCels(x));
+    f.parvietots = true; mainits = true; atz();
+  }
   for (const r of dati.rekini) {
     const trukst = vajadzigieFaili(r).filter((v) => r.driveGaida || !r[failaLauks(v)]);
     if (!trukst.length) continue;
@@ -170,23 +217,23 @@ async function arhivetRekinus() {
     let visi = true;
     for (const v of trukst) {
       const f = await rekinaArhivaFails(r, v); if (!f) { visi = false; continue; }
-      const j = await saglabatDrive([r.datums.slice(0, 4), 'Rēķini'], f.nosaukums, f.saturs, f.tips); if (!j) return;
-      r[failaLauks(v)] = { id: j.id, saite: j.webViewLink || '', nosaukums: f.nosaukums }; mainits = true;
+      const j = await saglabatDrive(rekinaCels(r), f.nosaukums, f.saturs, f.tips); if (!j) return mainits;
+      r[failaLauks(v)] = driveIeraksts(j, f.nosaukums, rekinaCels(r)); mainits = true; atz();
     }
     if (visi) delete r.driveGaida;
   }
-  if (mainits) { saglabatDati(); if (location.hash === '#rekini' && !rekinaForma) radit(); }   // neskar formu, kurā raksta
+  return mainits;
 }
 /** Poga „PDF”: izveido PDF, lejupielādē un saglabā Drive. */
 async function lejupieladetPdf(r) {
   try {
-    const f = await rekinaPdfFails(r);
-    lejupieladet(f.nosaukums, f.saturs, 'application/pdf');
+    let f;
+    if (!(await lejupieladet(rekinaPdfVards(r), async () => (f = await rekinaPdfFails(r)).saturs, 'application/pdf'))) return;
     if (driveGatavs()) {
-      const j = await saglabatDrive([r.datums.slice(0, 4), 'Rēķini'], f.nosaukums, f.saturs, f.tips);
-      if (j) { r.pdfDrive = { id: j.id, saite: j.webViewLink || '', nosaukums: f.nosaukums }; saglabatUnRadit('PDF lejupielādēts un saglabāts Google Drive'); return; }
+      const j = await saglabatDrive(rekinaCels(r), f.nosaukums, f.saturs, f.tips);
+      if (j) { r.pdfDrive = driveIeraksts(j, f.nosaukums, rekinaCels(r)); saglabatUnRadit('PDF saglabāts, kopija arī Google Drive'); return; }
     }
-    toast(driveMeta().konts ? 'PDF lejupielādēts. Google Drive tas tiks saglabāts pēc pieslēgšanās.' : 'PDF lejupielādēts');
+    toast(driveMeta().konts ? 'PDF saglabāts. Google Drive tas tiks saglabāts pēc pieslēgšanās.' : 'PDF saglabāts');
   } catch (e) { toast(e.message || 'Neizdevās izveidot PDF'); }
 }
 /** Lietotāja izvēlēts PDF (rēķins vai līgums) uz Drive. */
@@ -228,29 +275,80 @@ function dialogs({ virsraksts, teksts, pogas }) {
 window.addEventListener('beforeunload', (e) => { const m = driveMeta(); if (m.konts && m.mainits) { e.preventDefault(); e.returnValue = ''; } });
 let kess = {};                                                     // aprēķinu kešs vienam zīmējumam
 
+// ---------- Vairāki logi vienā pārlūkā (cilne un PWA kopīgo pārlūka atmiņu) ----------
+/** Ja datus mainījis cits logs, ielādē tos (šī loga kopija ir novecojusi). Atgriež aktuālos datus. */
+function svaigiDati() {
+  if (mainitsCitaLoga()) { dati = ieladet(); kess = {}; }
+  return dati;
+}
+let gaidaParzimesanu = false;
+/** Vai lietotājs šajā logā pašlaik raksta (tad nezīmē lapu no jauna, lai nepazūd ievadītais). */
+const raksta = () => !!(rekinaForma || notLabo || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName));
+function citsLogsMainija() {
+  if (raksta()) { gaidaParzimesanu = true; return; }                 // ielādēs, kad lietotājs beigs; saglabāšana to pārbauda
+  gaidaParzimesanu = false; svaigiDati(); radit();
+}
+window.addEventListener('storage', (e) => {
+  if (e.key === DATU_ATSLEGA || e.key === null) citsLogsMainija();
+  else if (e.key === DRIVE_ATSLEGA) raditDriveStatusu();
+});
+window.addEventListener('focus', () => { if (gaidaParzimesanu || mainitsCitaLoga()) citsLogsMainija(); });
+
 function toast(t, ms = 2200) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms); }
 /** Lietotāja izmaiņa: saglabā pārlūkā un, ja pieslēgts Google Drive, sinhronizē. */
+let citsLogsAtteica = false;
 function saglabatDati() {
+  citsLogsAtteica = false;
+  if (mainitsCitaLoga()) {
+    // Šī loga kopija ir vecāka par pārlūka atmiņā esošo: nepārrakstīt. Ielādē jaunāko; pēdējā darbība jāatkārto.
+    citsLogsAtteica = true; gaidaParzimesanu = false; svaigiDati(); rekinaForma = null;
+    dialogs({ virsraksts: 'Dati mainīti citā logā', teksts: 'Rīks ir atvērts vēl vienā logā vai cilnē, un tur dati tika mainīti. Lai neko nepārrakstītu, šis logs ielādēja jaunākos datus.\n\nTava pēdējā izmaiņa netika saglabāta — lūdzu, atkārto to. Ērtāk strādāt tikai vienā logā.', pogas: [{ id: 'ok', teksts: 'Labi' }] });
+    radit(); return false;
+  }
   const ok = saglabat(dati);
   const m = driveMeta();
   if (m.konts) { rakstitDriveMeta({ ...m, mainits: true }); planotSinhronizaciju(); }
   return ok;
 }
-function saglabatUnRadit(zina) { if (!saglabatDati()) toast('Neizdevās saglabāt pārlūkā'); else if (zina) toast(zina); radit(); }
-function lejupieladet(nosaukums, saturs, tips) {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([saturs], { type: tips })); a.download = nosaukums;
+function saglabatUnRadit(zina) { if (!saglabatDati()) { if (!citsLogsAtteica) toast('Neizdevās saglabāt pārlūkā'); } else if (zina) toast(zina); radit(); }
+/**
+ * Saglabā failu lietotāja datorā. Chrome un Edge uzreiz atver logu „Saglabāt kā” ar gatavu nosaukumu.
+ * Firefox un Safari tādu logu lapai neļauj: tur fails nonāk mapē Lejupielādes (vai pārlūks pats jautā vietu,
+ * ja tā iestatīts). Fails tiek dots kā lejupielāde, tāpēc pārlūks to neatver cilnē (piem., XML Firefox).
+ * saturs: dati vai funkcija, kas tos sagatavo — to izsauc pēc vietas izvēles, jo logs jāatver uzreiz pēc klikšķa.
+ * Atgriež false, ja lietotājs atcēla.
+ */
+async function lejupieladet(nosaukums, saturs, tips = 'application/octet-stream') {
+  const sagatavot = async () => (typeof saturs === 'function' ? await saturs() : saturs);
+  if (typeof window.showSaveFilePicker === 'function' && window.self === window.top) {
+    let vieta = null;
+    try {
+      const pap = (/\.([a-z0-9]+)$/i.exec(nosaukums) || [])[1];
+      vieta = await window.showSaveFilePicker({ suggestedName: nosaukums, ...(pap ? { types: [{ description: pap.toUpperCase(), accept: { [tips]: [`.${pap}`] } }] } : {}) });
+    } catch (e) { if (e.name === 'AbortError') return false; }   // cita kļūda (piem., pagājis par ilgu pēc klikšķa) → parastā lejupielāde
+    if (vieta) {
+      const w = await vieta.createWritable();
+      try { await w.write(new Blob([await sagatavot()], { type: tips })); await w.close(); }
+      catch (e) { await w.abort?.().catch(() => {}); throw e; }
+      return true;
+    }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await sagatavot()], { type: 'application/octet-stream' })); a.download = nosaukums;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return true;
 }
 async function kopet(v) { try { await navigator.clipboard.writeText(v); toast(`Nokopēts: ${v}`); } catch { toast('Neizdevās nokopēt'); } }
 
 // ---------- Datu atvasinājumi ----------
 const pasutitajs = (id) => dati.pasutitaji.find((p) => p.id === id) || { nosaukums: '?', regNr: '', adrese: {} };
-function gadaNoteikumi(gads) {
-  if (noteikumi[gads]) return { n: noteikumi[gads], provizoriski: false };
-  const tuvakais = Object.keys(noteikumi).map(Number).sort((a, b) => Math.abs(a - gads) - Math.abs(b - gads))[0];
-  return { n: noteikumi[tuvakais], provizoriski: true, no: tuvakais };
+/** Gada noteikumi: rīka fails rules/<gads>.json + lietotāja labojumi Iestatījumos (noteikumi.js). */
+const gadaNoteikumi = (gads) => noteikumiGadam(noteikumi, dati.noteikumi, gads);
+const provBaneris = (gads) => { const x = gadaNoteikumi(gads); return x.provizoriski ? `<p class="banner">${gads}. gadam nav noteikumu. Aprēķins veikts pēc ${x.no}. gada noteikumiem un var būt nepareizs. <a href="#iestatijumi" data-not-gads="${gads}">Iestatījumi → Gada noteikumi</a></p>` : ''; };
+/** Atgādinājums (no 1. decembra), ja nākamajam gadam vēl nav noteikumu. */
+function noteikumuAtgadinajums() {
+  const g = vajagAtgadinajumu(noteikumi, dati.noteikumi, sodien()); if (!g) return '';
+  return `<p class="banner"><b>${g}. gada noteikumi vēl nav sagatavoti.</b> Iestatījumos → „Gada noteikumi” spied „Izveidot ${g}. gada noteikumus”: rīks nokopēs ${g - 1}. gada skaitļus, un tev būs jāpārbauda tie, kas mainās (vispirms minimālā alga). <a href="#iestatijumi" data-not-gads="${g}">Uz Iestatījumiem</a></p>`;
 }
-const provBaneris = (gads) => { const x = gadaNoteikumi(gads); return x.provizoriski ? `<p class="banner">${gads}. gadam nav noteikumu faila. Aprēķins veikts pēc ${x.no}. gada noteikumiem un var būt nepareizs.</p>` : ''; };
 
 // Saite no darījuma uz rēķinu vai līgumu. Vecākos datos saitei ir tikai numurs.
 const rekinsPecSaites = (s) => s?.tips === 'rekins' ? (dati.rekini.find((r) => r.id === s.kods) || (s.kods ? null : dati.rekini.find((r) => r.nr === s.nr))) : null;
@@ -356,15 +454,14 @@ function lejupieladetParskatu(gads) {
   const ligumi = dati.autorligumi.filter((a) => gadsNo(a.datums || '0000') === gads || dati.darijumi.some((d) => ligumsPecSaites(d.saite) === a && gadsNo(d.datums) === gads))
     .map((a) => ({ nr: a.nr, datums: a.datums, pasutitajs: pasutitajs(a.pasutitajsId).nosaukums, veids: a.veids, summa: a.summa, samaksats: samaksatsLigumam(a), ietur: a.izmaksatajsIetur }));
   const ieraksti = sdIeraksti().filter((e) => gadsNo(e.datums) === gads).map((e) => ({ datums: e.datums, partneris: e.partneris, info: e.info, veids: e.veids, summa: e.summa, pozicija: e.pozicija }));
-  const fails = gadaParskats({ gads, n, provizoriski, vidSalidzinajums: vidSalidzinajums(gads), vards: dati.profils.vards, izveidots: sodien(), ieraksti, citiIeraksti: citiIeraksti().filter((e) => gadsNo(e.datums) === gads), darijumi, nesaistiti, rekini, ligumi,
+  const fails = gadaParskats({ gads, n, provizoriski, labotie: gadaNoteikumi(gads).labotie, vidSalidzinajums: vidSalidzinajums(gads), vards: dati.profils.vards, izveidots: sodien(), ieraksti, citiIeraksti: citiIeraksti().filter((e) => gadsNo(e.datums) === gads), darijumi, nesaistiti, rekini, ligumi,
     g: { d1Apliekamie: sk(g.d1Apliekamie), d1Ieturetais: sk(g.d1Ieturetais), citiNodokli: sk(g.citiNodokli), dzivibasIemaksas: sk(g.dzivibasIemaksas), attaisnotie: sk(g.attaisnotie),
       vsaoiDeklareta: g.vsaoiDeklareta === undefined || g.vsaoiDeklareta === '' ? (a.vsaoiAvots === 'atzimes' && Math.abs(a.vsaoi - a.vsaoiAprekinata) > 0.005 ? a.vsaoi : '') : sk(g.vsaoiDeklareta) },
     samaksas: [1, 2, 3, 4].map((c) => { const at = dati.samaksas?.[ceturksnaAtslega(gads, c)]; if (!at) return '';
       return `iesniegts ${naudaLv(Number(at.zinots) || 0)} €${(at.maksajumi || []).map((m) => `; samaksāts ${naudaLv(m.summa)} € ${datumsLv(m.datums)}`).join('')}`; }) });
-  lejupieladet(`gramatvediba-parskats-${gads}.xlsx`, fails, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  lejupieladet(`gramatvediba-parskats-${gads}.xlsx`, fails, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').then((ok) => ok && toast('Pārskats saglabāts')).catch((e) => toast(e.message));
   saglabatDrive([String(gads), 'Atskaites'], `gramatvediba-parskats-${gads}.xlsx`, fails, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     .then((j) => j && toast('Pārskats saglabāts arī Google Drive mapē Atskaites')).catch((e) => toast(e.message));
-  toast('Pārskats lejupielādēts');
 }
 
 // ---------- Pasūtītāja izvēlne ----------
@@ -433,7 +530,7 @@ function skatsParskats(v) {
     v.innerHTML = `<h2>Sveiks!</h2><p class="lead">Sāc ar saviem rekvizītiem sadaļā „Iestatījumi”. Tie tiks ievietoti katrā rēķinā.</p><p><a href="#iestatijumi"><button class="primary">Uz iestatījumiem</button></a></p>`;
     return;
   }
-  const x = nodokluAtlikums(gads), a = x.a, { n } = gadaNoteikumi(gads);
+  const x = nodokluAtlikums(gads), a = x.a, { n } = gadaNoteikumi(gads), atgadinajums = noteikumuAtgadinajums();
   const iepr = gadaAprekins(gads - 1).irDati ? nodokluAtlikums(gads - 1) : null;
   // Cik atlikt no katra ienākuma: nodokļu pieaugums pēc katra maksājuma
   const ier = sdIeraksti().filter((e) => gadsNo(e.datums) === gads).sort((p, q) => p.datums.localeCompare(q.datums));
@@ -465,7 +562,7 @@ function skatsParskats(v) {
   };
   const sal = x.atz.length ? salidzinatSamaksas(x.atz, x.bankas) : null;
   const STAT = { sakrit: '<span class="tag ok">✓ atrasts izrakstā</span>', 'nav-izraksta': '<span class="tag">nav izrakstā</span>', 'nav-atzimets': '<span class="tag warn">nav atzīmēts</span>' };
-  v.innerHTML = `<h2>Pārskats</h2><div class="row" style="margin-bottom:14px">${gaduIzvele('pg', gads)}</div>${provBaneris(gads)}
+  v.innerHTML = `<h2>Pārskats</h2>${atgadinajums}<div class="row" style="margin-bottom:14px">${gaduIzvele('pg', gads)}</div>${provBaneris(gads)}
   <div class="grid2">
     <div class="panel"><p class="note" style="margin:0">${tagad ? `Par ${gads}. gadu nodokļiem jāpietur` : `Atlikums ar VID par ${gads}. gadu`}</p>
       <div class="big"><span class="hl">${x.norekinats ? 'norēķināts' : `${naudaLv(Math.abs(x.atlikums))} €`}</span></div>
@@ -510,15 +607,40 @@ let rekinaForma = null;
 let rekFiltrs = { teksts: '', pasutitajsId: '', no: '', lidz: '' };
 const rekinaRinda = (r) => { const p = pasutitajs(r.pasutitajsId), st = rekinaStatuss(r);
     const tags = st.pilniba ? `<span class="tag ok">${r.samaksatsCitur && !st.samaksats ? 'apmaksāts citā kontā' : 'apmaksāts'}</span>` : st.daleji ? `<span class="tag warn">daļēji, atlikums ${naudaLv(st.atlikums)}</span>` : r.termins < sodien() ? '<span class="tag warn">kavēts</span>' : '<span class="tag">gaida</span>';
+    const eadrese = r.nosutitsKam === 'e-adrese';
+    const nosutits = r.nosutits ? `<div class="note" style="font-size:.78rem">nosūtīts ${datumsLv(r.nosutits)}${eadrese ? ` caur e-adresi <button class="link" data-eadrese-atcelt="${r.id}" style="font-size:.78rem">atcelt</button>` : ''}</div>` : '';
     return `<tr><td>${h(rekinaNumursTeksts(r.nr, p.veidne))}</td><td>${datumsLv(r.datums)}</td><td class="wrap">${h(p.nosaukums)}${p.budzetaIestade ? ' <span class="tag">budžeta iestāde</span>' : ''}</td>
-    <td class="n">${naudaLv(st.kopa)}</td><td>${tags}${r.nosutits ? `<div class="note" style="font-size:.78rem">nosūtīts ${datumsLv(r.nosutits)}</div>` : ''}</td>
-    <td class="act"><div class="row"><button class="link" data-sutit="${r.id}" style="color:var(--ink);font-weight:600">✉ Sūtīt</button>${p.veidne === 'hanzas' ? `<button class="link" data-hanzas="${r.id}">Excel</button>` : `<button class="link" data-pdf="${r.id}">PDF</button><button class="link" data-xml="${r.id}">XML</button>`}${driveSaite(r.pdfDrive, 'PDF Drive')}${driveSaite(r.driveFails, p.veidne === 'hanzas' ? 'Excel Drive' : 'XML Drive')}<button class="link" data-labot="${r.id}">Labot</button>${st.samaksats === 0 && !r.samaksatsCitur ? `<button class="link" data-dzest="${r.id}">Dzēst</button>` : ''}</div></td></tr>`; };
+    <td class="n">${naudaLv(st.kopa)}</td><td>${tags}${nosutits}</td>
+    <td class="act"><div class="row"><button class="link" data-sutit="${r.id}" style="color:var(--ink);font-weight:600">✉ Sūtīt</button>${p.veidne === 'hanzas' ? `<button class="link" data-hanzas="${r.id}">Excel</button>` : `<button class="link" data-pdf="${r.id}">PDF</button><button class="link" data-xml="${r.id}">XML</button>`}${p.budzetaIestade && !r.nosutits ? `<button class="link" data-eadrese="${r.id}" title="Atzīmē, ka e-rēķins nosūtīts no latvija.gov.lv e-adreses">Nosūtīts caur e-adresi</button>` : ''}${driveSaite(r.pdfDrive, 'PDF Drive')}${driveSaite(r.driveFails, p.veidne === 'hanzas' ? 'Excel Drive' : 'XML Drive')}<button class="link" data-labot="${r.id}">Labot</button>${st.samaksats === 0 && !r.samaksatsCitur ? `<button class="link" data-dzest="${r.id}">Dzēst</button>` : ''}</div></td></tr>`; };
+const dzestaRinda = (x) => `<tr class="dzests"><td>${h(rekinaNumursTeksts(x.nr, pasutitajs(x.pasutitajsId).veidne))}</td><td>${datumsLv(x.datums)}</td><td class="wrap">${h(pasutitajs(x.pasutitajsId).nosaukums)}</td><td class="n"></td><td colspan="2"><span class="tag">dzēsts ${datumsLv(x.dzests)}</span></td></tr>`;
+/** Dzēstie rēķini, kuru numurs palika neizmantots (robs numerācijā). */
+const redzamieDzestie = () => (dati.dzestieRekini || []).filter((x) => !x.numursAtbrivots && !dati.rekini.some((r) => r.id === x.id || (Number(r.nr) === Number(x.nr) && r.datums.slice(0, 4) === String(x.datums).slice(0, 4))));
 function zimetRekinuTabulu() {
-  const visi = [...dati.rekini].sort((a, b) => b.nr - a.nr), saraksts = filtretRekinus(visi, rekFiltrs), akt = filtrsAktivs(rekFiltrs);
-  $('#rTab').innerHTML = `${akt ? `<p class="note" style="margin:0 0 8px">Atrasti ${saraksts.length} no ${visi.length} rēķiniem, kopā ${naudaLv(r2(saraksts.reduce((a, r) => a + rekinaKopsumma(r), 0)))} €. <button class="link" data-notirit>Notīrīt filtrus</button></p>` : ''}
-  <div class="tbl"><table><thead><tr><th>Nr.</th><th>Datums</th><th>Pasūtītājs</th><th class="n">Summa</th><th>Statuss</th><th></th></tr></thead><tbody>
-  ${saraksts.length ? saraksts.map(rekinaRinda).join('') : `<tr><td colspan="6" class="note">${akt ? 'Nekas netika atrasts.' : 'Rēķinu vēl nav.'}</td></tr>`}
+  const saraksts = filtretRekinus(dati.rekini, rekFiltrs), akt = filtrsAktivs(rekFiltrs), visuSkaits = dati.rekini.length;
+  const ieraksti = [...saraksts.map((r) => ({ datums: r.datums, nr: r.nr, summa: rekinaKopsumma(r), r })), ...(akt ? [] : redzamieDzestie().map((x) => ({ datums: x.datums, nr: x.nr, dzests: true, x })))];
+  const kol = 6, summa = (v) => `${naudaLv(v.summa)}`, skaits = (n) => `${n} ${n === 1 ? 'rēķins' : 'rēķini'}`;
+  const rindas = grupetRekinus(ieraksti).map((g) =>
+    g.tips === 'ceturksnis' ? `<tr class="r-cet"><td colspan="3">${g.gads}. gada ${g.c}. ceturksnis <span class="note">· ${skaits(g.skaits)}</span></td><td class="n">${summa(g)}</td><td colspan="2"></td></tr>`
+    : g.tips === 'menesis' ? `<tr class="r-men"><td colspan="3">${MENESI[g.m - 1]}</td><td class="n">${summa(g)}</td><td colspan="2"></td></tr>`
+    : g.x.r ? rekinaRinda(g.x.r) : dzestaRinda(g.x.x)).join('');
+  $('#rTab').innerHTML = `${akt ? `<p class="note" style="margin:0 0 8px">Atrasti ${saraksts.length} no ${visuSkaits} rēķiniem, kopā ${naudaLv(r2(saraksts.reduce((a, r) => a + rekinaKopsumma(r), 0)))} €. <button class="link" data-notirit>Notīrīt filtrus</button></p>` : ''}
+  <div class="tbl"><table class="rekini"><thead><tr><th>Nr.</th><th>Datums</th><th>Pasūtītājs</th><th class="n">Summa</th><th>Statuss</th><th></th></tr></thead><tbody>
+  ${rindas || `<tr><td colspan="${kol}" class="note">${akt ? 'Nekas netika atrasts.' : 'Rēķinu vēl nav.'}</td></tr>`}
   </tbody></table></div>`;
+}
+/** Dzēš rēķinu. Drive faili netiek izdzēsti: tie tiek pārvietoti uz mapi „Dzēstie rēķini”. */
+async function dzestRekinu(r) {
+  const p = pasutitajs(r.pasutitajsId), pedejais = r.nr === dati.profils.nakamaisNr - 1, faili = [r.pdfDrive, r.driveFails].filter((f) => f?.id);
+  const teksts = [pedejais ? 'Numurs tiks atbrīvots nākamajam rēķinam.' : 'Numerācijā paliks iztrūkums, jo pēc šī rēķina jau ir izrakstīti citi. Sarakstā tas būs redzams kā pelēka rinda „dzēsts”.',
+    faili.length ? `\nGoogle Drive faili netiks izdzēsti, bet pārvietoti uz mapi „${DZESTO_MAPE}”:\n${faili.map((f) => `• ${f.nosaukums}`).join('\n')}` : ''].join('\n');
+  if (await dialogs({ virsraksts: `Dzēst rēķinu ${rekinaNumursTeksts(r.nr, p.veidne)}?`, teksts, pogas: [{ id: 'dzest', teksts: 'Dzēst' }, { id: 'atcelt', teksts: 'Atcelt' }] }) !== 'dzest') return;
+  svaigiDati();
+  const rr = dati.rekini.find((q) => q.id === r.id); if (!rr) { radit(); return; }
+  dati.dzestieRekini ??= [];
+  dati.dzestieRekini.push({ id: rr.id, nr: rr.nr, datums: rr.datums, pasutitajsId: rr.pasutitajsId, summa: rekinaKopsumma(rr), dzests: sodien(), numursAtbrivots: pedejais,
+    faili: [rr.pdfDrive, rr.driveFails].filter((f) => f?.id).map((f) => ({ id: f.id, nosaukums: f.nosaukums, parvietots: false })) });
+  dati.rekini = dati.rekini.filter((q) => q.id !== rr.id); if (pedejais) dati.profils.nakamaisNr = rr.nr;
+  saglabatUnRadit(faili.length ? `Rēķins dzēsts. Drive faili tiks pārvietoti uz „${DZESTO_MAPE}”.` : 'Rēķins dzēsts');
 }
 function skatsRekini(v) {
   const arRekiniem = [...new Set(dati.rekini.map((r) => r.pasutitajsId))].map(pasutitajs).filter((p) => p.id).sort((a, b) => a.nosaukums.localeCompare(b.nosaukums, 'lv'));
@@ -548,12 +670,9 @@ function skatsRekini(v) {
     else if (d.hanzas) lejupieladetHanzas(atrast(d.hanzas));
     else if (d.sutit) sutitRekinu(atrast(d.sutit));
     else if (d.labot) { const r = atrast(d.labot); rekinaForma = { ...r, labo: r.id, pozicijas: r.pozicijas.map((p) => ({ ...p })) }; radit(); window.scrollTo({ top: 0 }); }
-    else if (d.dzest) { const id = d.dzest;
-    const r = atrast(id), pedejais = r.nr === dati.profils.nakamaisNr - 1;
-    if (!confirm(`Dzēst rēķinu ${rekinaNumursTeksts(r.nr, pasutitajs(r.pasutitajsId).veidne)}?${pedejais ? ' Numurs tiks atbrīvots nākamajam rēķinam.' : ' Numerācijā paliks iztrūkums, jo pēc tā jau ir izrakstīti citi rēķini.'}`)) return;
-    dati.rekini = dati.rekini.filter((q) => q.id !== r.id); if (pedejais) dati.profils.nakamaisNr = r.nr;
-    saglabatUnRadit('Rēķins dzēsts');
-    }
+    else if (d.dzest) dzestRekinu(atrast(d.dzest));
+    else if (d.eadrese) { const r = atrast(d.eadrese); r.nosutits = sodien(); r.nosutitsKam = 'e-adrese'; saglabatUnRadit('Atzīmēts: nosūtīts caur e-adresi'); }
+    else if (d.eadreseAtcelt) { const r = atrast(d.eadreseAtcelt); delete r.nosutits; delete r.nosutitsKam; saglabatUnRadit('Atzīme noņemta'); }
   };
   if (rekinaForma) piesaistitRedaktoru();
 }
@@ -604,8 +723,12 @@ function piesaistitRedaktoru() {
       periods: form.no.value && form.lidz.value ? { no: form.no.value, lidz: form.lidz.value } : null, veids: form.veids.value, pozicijas: poz };
     const p = pasutitajs(pasId);
     if (rekinaForma.labo) { Object.assign(dati.rekini.find((r) => r.id === rekinaForma.labo), lauki, { driveGaida: true }); rekinaForma = null; saglabatUnRadit('Izmaiņas saglabātas'); return; }
-    dati.rekini.push({ id: uid(), nr: dati.profils.nakamaisNr, ...lauki, driveGaida: true }); dati.profils.nakamaisNr += 1; rekinaForma = null;
-    saglabatUnRadit(p.veidne === 'hanzas' ? 'Rēķins saglabāts. Lejupielādē to ar pogu „Excel”.'
+    // Numurs nekad neatkārtojas: ja nākamais numurs šajā gadā jau aizņemts (piem., mainīts ar roku), ņem pirmo brīvo.
+    const gads = lauki.datums.slice(0, 4), velamais = dati.profils.nakamaisNr; let nr = velamais;
+    while (aiznemtsNumurs(nr, gads, dati.rekini, dati.dzestieRekini)) nr++;
+    dati.rekini.push({ id: uid(), nr, ...lauki, driveGaida: true }); dati.profils.nakamaisNr = nr + 1; rekinaForma = null;
+    saglabatUnRadit(nr !== velamais ? `Numurs #${velamais} jau bija aizņemts, rēķinam piešķirts #${nr}.`
+      : p.veidne === 'hanzas' ? 'Rēķins saglabāts. Lejupielādē to ar pogu „Excel”.'
       : p.budzetaIestade ? 'Rēķins saglabāts. Budžeta iestādei sūti e-rēķinu (XML) caur e-adresi.' : 'Rēķins saglabāts');
   };
 }
@@ -615,10 +738,12 @@ function rekinaXml(r) {
     pardevejs: { nosaukums: pr.vards, regNr: pr.personasKods, adrese: pr.adrese, epasts: pr.epasts },
     pircejs: { nosaukums: p.nosaukums, regNr: p.regNr, adrese: p.adrese, epasts: p.epasts }, pozicijas: r.pozicijas, iban: pr.iban, bic: pr.bic }) };
 }
-function lejupieladetXml(r) {
-  const p = pasutitajs(r.pasutitajsId), { nr, xml } = rekinaXml(r);
-  lejupieladet(`e-rekins-${nr}.xml`, xml, 'application/xml');
-  if (p.budzetaIestade) toast('Augšupielādē šo XML latvija.lv e-adreses e-rēķinu formā: tad dati VID nonāk automātiski.');
+async function lejupieladetXml(r) {
+  const p = pasutitajs(r.pasutitajsId);
+  try {
+    if (!(await lejupieladet(rekinaFailaVards(dati.profils.vards, r, p.nosaukums, 'xml'), rekinaXml(r).xml, 'application/xml'))) return;
+    toast(p.budzetaIestade ? 'XML saglabāts. Augšupielādē to latvija.gov.lv e-adresē (e-rēķini): tad kopija VID nonāk automātiski.' : 'XML saglabāts', 6000);
+  } catch (e) { toast(e.message || 'Neizdevās saglabāt XML'); }
 }
 
 const uzBase64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
@@ -626,9 +751,8 @@ const noBase64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
 async function lejupieladetHanzas(r) {
   if (!dati.hanzasBlanka?.fails) { toast('Vispirms ielādē Hanzas Perons rēķina paraugu sadaļā „Iestatījumi”.'); location.hash = '#iestatijumi'; return; }
   try {
-    const x = await aizpilditBlanku(noBase64(dati.hanzasBlanka.fails), r, dati.profils);
-    lejupieladet(blankasFailaVards(dati.profils.vards, r.datums, r.nr), x, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    toast('Hanzas Perons rēķins lejupielādēts');
+    if (!(await lejupieladet(blankasFailaVards(dati.profils.vards, r.datums, r.nr), () => aizpilditBlanku(noBase64(dati.hanzasBlanka.fails), r, dati.profils), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))) return;
+    toast('Hanzas Perons rēķins saglabāts');
   } catch (e) { toast(e.message); }
 }
 
@@ -1184,9 +1308,74 @@ function importetPasutitajus(saraksts) {
   }
   return { pievienoti, papildinati, izlaisti };
 }
+// ---------- Gada noteikumi (Iestatījumi) ----------
+// Pēc noklusējuma aizslēgti: lauki tikai lasāmi. „Atslēgt labošanai” → labo → „Saglabāt” (ar izmaiņu kopsavilkumu) vai „Atcelt”.
+// Pēc saglabāšanas, atcelšanas vai aizejot no Iestatījumiem viss atkal aizslēdzas.
+let notGads = null, notLabo = false, notJauns = false;
+const noteikumuGadi = () => [...new Set([...Object.keys(noteikumi), ...Object.keys(dati.noteikumi || {})].map(Number))].sort((a, b) => b - a);
+function izveidojamaisGads() {
+  const sod = sodien(), g = Number(sod.slice(0, 4)), ir = (x) => noteikumi[x] || dati.noteikumi?.[x];
+  return vajagAtgadinajumu(noteikumi, dati.noteikumi, sod) ?? (Number(sod.slice(5, 7)) >= 10 && !ir(g + 1) ? g + 1 : null);
+}
+const skaitlisTeksts = (v) => String(v ?? '').replace('.', ',');
+function noteikumuSadala() {
+  const gadi = noteikumuGadi(), sodG = Number(sodien().slice(0, 4));
+  notGads ??= gadi.includes(sodG) ? sodG : gadi[0];
+  const x = gadaNoteikumi(notGads), jaunais = izveidojamaisGads();
+  if (!x.n) return '';
+  const rinda = ([k, nos, mv, skaidr, kur]) => {
+    const lab = x.labotie.includes(k), parb = x.parbaudit.includes(k);
+    return `<tr${notJauns && k === 'minimalaAlga' ? ' class="izcelts"' : ''}><td class="wrap"><b>${h(nos)}</b>${skaidr ? `<div class="note" style="font-size:.8rem">${h(skaidr)}</div>` : ''}<div class="note" style="font-size:.75rem">Kur pārbaudīt: ${h(kur)}</div></td>
+      <td class="n" style="white-space:nowrap"><input name="nt_${k}" inputmode="decimal" value="${h(skaitlisTeksts(x.n[k]))}" ${notLabo ? '' : 'readonly'} style="width:110px;text-align:right" aria-label="${h(nos)}"> ${mv}</td>
+      <td>${lab ? `<span class="tag">tavs labojums</span>${notLabo ? `<br><button type="button" class="link" data-nt-atj="${k}" style="font-size:.8rem">atjaunot sākotnējo (${h(skaitlisTeksts(x.baze[k]))})</button>` : ''}` : ''}${parb ? ' <span class="tag warn">pārbaudi</span>' : ''}</td></tr>`;
+  };
+  return `<section id="noteikumi"><h3>Gada noteikumi</h3><div class="panel">
+    <p class="note" style="margin-top:0">Skaitļi, ko rīks lieto nodokļu aprēķinos. Sākuma vērtības sagatavo rīks; ja kaut kas mainās (piem., minimālā alga), vari to izlabot šeit. Labojumi glabājas tavos datos un Google Drive.</p>
+    <div class="row" style="align-items:center"><label style="flex-direction:row;align-items:center;gap:8px">Gads <select id="ntGads" ${notLabo ? 'disabled' : ''}>${gadi.map((g) => `<option ${g === notGads ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+      ${notLabo ? '<button class="primary" id="ntSaglabat">Saglabāt</button><button id="ntAtcelt">Atcelt</button>' : '<button id="ntAtslegt">🔒 Atslēgt labošanai</button>'}
+      ${!notLabo && jaunais ? `<button id="ntIzveidot" data-g="${jaunais}">Izveidot ${jaunais}. gada noteikumus</button>` : ''}</div>
+    ${x.provizoriski ? `<p class="banner">${notGads}. gadam noteikumu nav: rāda ${x.no}. gada skaitļus.</p>` : ''}
+    ${notJauns ? `<p class="banner">${notGads}. gada noteikumi nokopēti no ${x.bazesGads}. gada. Pārbaudi katru skaitli, <b>vispirms minimālo algu</b>, un spied „Saglabāt”.</p>` : x.parbaudit.length && !notLabo ? `<p class="note"><span class="tag warn">pārbaudi</span> Šīs vērtības vēl nav apstiprinātas oficiālos avotos. Kad esi pārbaudījis (vai izlabojis), atslēdz labošanai un saglabā.</p>` : ''}
+    <div class="tbl"><table class="noteik"><tbody>${NOTEIKUMU_LAUKI.map(rinda).join('')}</tbody></table></div>
+    <p class="note" style="font-size:.8rem;margin-bottom:0">Avots: ${h(x.n.avots || '')}</p></div></section>`;
+}
+function piesaistitNoteikumus() {
+  if (!$('#noteikumi')) return;
+  const iet = () => { const y = window.scrollY; radit(); window.scrollTo({ top: y }); };
+  $('#ntGads')?.addEventListener('change', (e) => { notGads = Number(e.target.value); notJauns = false; iet(); });
+  if ($('#ntAtslegt')) $('#ntAtslegt').onclick = () => { notLabo = true; iet(); $('input[name="nt_minimalaAlga"]')?.focus(); };
+  if ($('#ntAtcelt')) $('#ntAtcelt').onclick = () => { notLabo = false; notJauns = false; iet(); };
+  if ($('#ntIzveidot')) $('#ntIzveidot').onclick = () => {
+    const g = Number($('#ntIzveidot').dataset.g), iepr = gadaNoteikumi(g - 1);
+    svaigiDati(); dati.noteikumi ??= {};
+    dati.noteikumi[g] = jaunsIeraksts(noteikumi[iepr.bazesGads], iepr.n, { bazesGads: iepr.bazesGads, izveidots: sodien() });
+    notGads = g; notLabo = true; notJauns = true;
+    if (saglabatDati()) { iet(); $('input[name="nt_minimalaAlga"]')?.focus(); }
+  };
+  $$('[data-nt-atj]').forEach((b) => b.onclick = () => { const k = b.dataset.ntAtj; $(`input[name="nt_${k}"]`).value = skaitlisTeksts(gadaNoteikumi(notGads).baze[k]); });
+  if ($('#ntSaglabat')) $('#ntSaglabat').onclick = async () => {
+    const x = gadaNoteikumi(notGads), jauni = { ...x.n }, kludas = [];
+    for (const [k, nos] of NOTEIKUMU_LAUKI) {
+      const t = $(`input[name="nt_${k}"]`).value.trim(), v = t === '' ? NaN : sk(t), kl = parbauditVertibu(k, v);
+      if (kl) kludas.push(`${nos}: ${kl}`); else jauni[k] = v;
+    }
+    if (kludas.length) { toast(kludas.join('; '), 7000); return; }
+    const izm = izmainas(x.n, jauni);
+    const teksts = izm.length ? izm.map((z) => `• ${z.nosaukums} ${notGads}: ${skaitlisTeksts(z.no)} → ${skaitlisTeksts(z.uz)} ${z.mervieniba}`).join('\n') : 'Skaitļi nav mainīti.';
+    const apst = x.parbaudit.length ? '\n\nSaglabājot tu apstiprini, ka visi šī gada skaitļi ir pārbaudīti.' : '';
+    if (!izm.length && !x.parbaudit.length) { notLabo = false; notJauns = false; iet(); return; }
+    if (await dialogs({ virsraksts: `Saglabāt ${notGads}. gada noteikumus?`, teksts: teksts + apst, pogas: [{ id: 'ja', teksts: 'Saglabāt' }, { id: 'ne', teksts: 'Atpakaļ' }] }) !== 'ja') return;
+    svaigiDati(); dati.noteikumi ??= {};
+    const ier = jaunsIeraksts(x.baze, jauni, dati.noteikumi[notGads] || {}, { parbaudits: sodien() });
+    const tiksIeraksts = Object.keys(ier).some((k) => k !== 'parbaudits') || x.parbaudit.length;
+    if (tiksIeraksts) dati.noteikumi[notGads] = ier; else delete dati.noteikumi[notGads];
+    notLabo = false; notJauns = false;
+    saglabatUnRadit(izm.length ? `${notGads}. gada noteikumi saglabāti. Aprēķini pārrēķināti.` : `${notGads}. gada noteikumi apstiprināti`);
+  };
+}
 function skatsIestatijumi(v) {
   const p = dati.profils, a = p.adrese;
-  v.innerHTML = `<h2>Iestatījumi</h2>
+  v.innerHTML = `<h2>Iestatījumi</h2>${noteikumuAtgadinajums()}
   <form class="panel" id="pf"><h3 style="margin-top:0">Mani rekvizīti</h3><div class="grid">
     <label>Vārds, uzvārds<input name="vards" value="${h(p.vards)}" required></label><label>Personas kods<input name="personasKods" value="${h(p.personasKods)}" required></label>
     <label>Iela, māja, dzīvoklis<input name="iela" value="${h(a.iela)}"></label><label>Pilsēta<input name="pilseta" value="${h(a.pilseta)}"></label><label>Pasta indekss<input name="indekss" value="${h(a.indekss)}"></label>
@@ -1211,12 +1400,23 @@ function skatsIestatijumi(v) {
     : `<p style="margin-top:0">Pieslēdz Google Drive, lai dati būtu drošībā un pieejami arī citās ierīcēs. Rīks redzēs tikai paša izveidotos failus.</p><div class="row"><button id="drSinh" class="primary">Pieslēgt Google Drive</button></div>`}
     <p class="note">Piekļuvi jebkurā brīdī vari atsaukt Google konta iestatījumos: myaccount.google.com/permissions. <a href="privatums.html">Privātuma politika</a></p></div>
   <p class="note" style="margin-top:18px">Rīka versija ${VERSIJA}. Rīku var instalēt kā aplikāciju: iPhone Safari „Kopīgot → Pievienot sākuma ekrānam”, Mac Safari „Fails → Pievienot Dock”, Chrome — instalēšanas ikona adreses joslā.</p>
+  ${noteikumuSadala()}
   <h3>Dati</h3><div class="panel"><p class="note" style="margin-top:0">Rezerves kopija satur visus tavus datus. Glabā to drošā vietā.</p>
     <div class="row"><button id="eksp">Lejupielādēt rezerves kopiju</button><label class="check" style="cursor:pointer"><span>Atjaunot no faila</span><input type="file" id="imp" accept=".json" hidden></label>
     <button id="dzestVisu" class="link">${driveMeta().konts ? 'Dzēst datus no šī pārlūka (Drive paliek)' : 'Dzēst visus datus šajā pārlūkā'}</button></div></div>`;
+  piesaistitNoteikumus();
   const f = $('#pf'); let jaunsLogo = null;
   f.onsubmit = (e) => {
     e.preventDefault();
+    const jaunsNr = Math.max(1, Math.floor(sk(f.nakamaisNr.value)) || 1);
+    if (jaunsNr !== p.nakamaisNr) {
+      const gads = sodien().slice(0, 4), max = lielakaisNumurs(gads, dati.rekini, dati.dzestieRekini);
+      if (jaunsNr <= max) {
+        const kas = aiznemtsNumurs(jaunsNr, gads, dati.rekini, dati.dzestieRekini);
+        toast(`${kas ? `Numurs ${jaunsNr} jau izmantots (${kas}). ` : ''}Šogad jau ir rēķini līdz #${max}, tāpēc nākamajam numuram jābūt vismaz ${max + 1}.`, 7000);
+        f.nakamaisNr.focus(); return;
+      }
+    }
     Object.assign(p, { vards: f.vards.value.trim(), personasKods: f.personasKods.value.trim(), iban: f.iban.value.replace(/\s/g, ''), bic: f.bic.value.trim(), epasts: f.epasts.value.trim(),
       vieta: f.vieta.value.trim() || 'Rīgā', nakamaisNr: Math.max(1, Math.floor(sk(f.nakamaisNr.value)) || 1), adrese: { ...a, iela: f.iela.value.trim(), pilseta: f.pilseta.value.trim(), indekss: f.indekss.value.trim() } });
     if (jaunsLogo) p.logo = jaunsLogo;
@@ -1309,9 +1509,11 @@ function radit() {
   document.body.classList.remove('sakums');
   kess = {};
   const r = SKATI[location.hash.slice(1)] ? location.hash.slice(1) : 'parskats';
+  if (r !== 'iestatijumi') notLabo = false;                           // gada noteikumi aizslēdzas, aizejot no Iestatījumiem
   $$('#nav a').forEach((a) => a.getAttribute('href') === '#' + r ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   SKATI[r]($('#view'));
   piesaistitDatumus($('#view'));
+  $$('[data-not-gads]', $('#view')).forEach((a) => a.addEventListener('click', () => { notGads = Number(a.dataset.notGads); setTimeout(() => $('#noteikumi')?.scrollIntoView({ block: 'start' }), 50); }));
 }
 window.addEventListener('hashchange', radit);
 

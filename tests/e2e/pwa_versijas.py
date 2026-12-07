@@ -13,7 +13,7 @@ def ok(c, t):
     if not c: kl.append(t)
 dati = {"versija": 1, "profils": {"vards": "Paraugs", "nakamaisNr": 1}, "pasutitaji": [], "rekini": [], "autorligumi": [], "maksataji": {}, "gadi": {}, "darijumi": []}
 with sync_playwright() as p:
-    b = p.chromium.launch(); c = b.new_context(viewport={'width': 1280, 'height': 900}); c.add_init_script("sessionStorage.setItem('gramatvediba:bez-drive','1')")
+    b = p.chromium.launch(); c = b.new_context(viewport={'width': 1280, 'height': 900}); c.add_init_script("window.showSaveFilePicker=undefined;sessionStorage.setItem('gramatvediba:bez-drive','1')")
     c.route('https://fonts.googleapis.com/**', lambda r: r.abort())
     pg = c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(B); pg.evaluate("d=>localStorage.setItem('gramatvediba:dati', JSON.stringify(d))", dati); pg.wait_for_timeout(1500)

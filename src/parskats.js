@@ -13,7 +13,7 @@ const N = (v, f, s = 'nauda') => ({ v, f, s });
 const T = (v, s) => ({ v, s });
 
 /**
- * ievade: { gads, n, provizoriski, vards, izveidots,
+ * ievade: { gads, n, provizoriski, labotie (lietotāja mainītās noteikumu atslēgas), vards, izveidots,
  *   ieraksti: [{ datums, partneris, info, veids, summa }]            — saimnieciskās darbības ieņēmumi (tikai šī gada)
  *   darijumi: [{ datums, partneris, info, virziens, summa, kategorija, aprekina, piesaiste, nodokluGads, avots }]  — bez ar darbību nesaistītajiem
  *   nesaistiti: ar darbību nesaistīto ienākošo maksājumu kopsumma (tikai skaitlis)
@@ -37,19 +37,21 @@ export function parskatsLapas(ie) {
 
   // ---------- Noteikumi ----------
   const NT = "'Noteikumi'!$B$";
+  // Vērtības, ko lietotājs mainījis Iestatījumos (nevis no rīka noteikumu faila), ir atzīmētas.
+  const lab = (k, piez) => (ie.labotie || []).includes(k) ? T(`tavs labojums Iestatījumos${piez ? `; ${piez}` : ''}`, 'bridinajums') : piez;
   const noteikumi = { nosaukums: 'Noteikumi', platumi: [46, 14, 60], rindas: [
     [T('Rādītājs', 'galva'), T('Vērtība', 'galvaN'), T('Piezīme', 'galva')],
     ['Gads', gads, ie.provizoriski ? T('Šim gadam nav sava noteikumu faila: izmantoti tuvākā gada noteikumi. Pārbaudi!', 'bridinajums') : ''],
-    ['Minimālā mēneša alga, €', N(n.minimalaAlga), 'VSAOI objekts, ja mēneša ienākums to sasniedz'],
-    ['VSAOI likme pašnodarbinātajam, %', n.vsaoiLikme, 'no minimālās algas'],
-    ['Pensiju apdrošināšanas likme, %', n.pensijuLikme, 'no ienākuma virs minimālās algas (vai no visa, ja zem tās)'],
-    ['IIN likme, %', n.iinLikme, ''],
-    ['IIN sliekšņa summa gadā, €', N(n.iinSlieksnis), 'virs tās piemēro augstāko likmi'],
-    ['IIN augstākā likme, %', n.iinAugstaLikme, ''],
-    ['Neapliekamais minimums mēnesī, €', N(n.neapliekamaisMinimumsMenesi), ''],
-    ['Dzīvības apdrošināšana: maks. daļa no ienākuma, %', n.dzivibasApdrosinasanaMaxDala, ''],
-    ['Dzīvības apdrošināšana: maks. summa gadā, €', N(n.dzivibasApdrosinasanaMaxSumma ?? 999999999), ''],
-    ['Attaisnotie izdevumi (izglītība, ārstniecība): maks. gadā, €', N(n.attaisnotieMaxPersonai ?? 600), 'izmanto tikai līdz nodoklim 0, pārējo pārnes'],
+    ['Minimālā mēneša alga, €', N(n.minimalaAlga), lab('minimalaAlga', 'VSAOI objekts, ja mēneša ienākums to sasniedz')],
+    ['VSAOI likme pašnodarbinātajam, %', n.vsaoiLikme, lab('vsaoiLikme', 'no minimālās algas')],
+    ['Pensiju apdrošināšanas likme, %', n.pensijuLikme, lab('pensijuLikme', 'no ienākuma virs minimālās algas (vai no visa, ja zem tās)')],
+    ['IIN likme, %', n.iinLikme, lab('iinLikme', '')],
+    ['IIN sliekšņa summa gadā, €', N(n.iinSlieksnis), lab('iinSlieksnis', 'virs tās piemēro augstāko likmi')],
+    ['IIN augstākā likme, %', n.iinAugstaLikme, lab('iinAugstaLikme', '')],
+    ['Neapliekamais minimums mēnesī, €', N(n.neapliekamaisMinimumsMenesi), lab('neapliekamaisMinimumsMenesi', '')],
+    ['Dzīvības apdrošināšana: maks. daļa no ienākuma, %', n.dzivibasApdrosinasanaMaxDala, lab('dzivibasApdrosinasanaMaxDala', '')],
+    ['Dzīvības apdrošināšana: maks. summa gadā, €', N(n.dzivibasApdrosinasanaMaxSumma ?? 999999999), lab('dzivibasApdrosinasanaMaxSumma', '')],
+    ['Attaisnotie izdevumi (izglītība, ārstniecība): maks. gadā, €', N(n.attaisnotieMaxPersonai ?? 600), lab('attaisnotieMaxPersonai', 'izmanto tikai līdz nodoklim 0, pārējo pārnes')],
     ['Avots', n.avots || '', ''],
     [T('Darba veidi un nosacīto izdevumu normas (MK noteikumi Nr. 899, 57. punkts)', 'sadala')],
     [T('Kods', 'galva'), T('Norma, %', 'galvaN'), T('Nosaukums', 'galva')],

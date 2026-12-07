@@ -6,6 +6,9 @@ import { apvienot, atrisinat } from './apvienot.js';
 /** Ko darīt, salīdzinot pārlūka un Drive stāvokli. Tīra funkcija. */
 export function izlemt({ zinamaVersija, attalais, lokalsMainits, lokaliIrDati }) {
   if (!attalais) return 'izveidot';
+  // Pārlūkā datu nav un nekas nav mainīts: vienmēr ņem no Drive (arī ja zināmā versija sakrīt — dati varēja pazust,
+  // piem., cits logs pārrakstīja pārlūka atmiņu ar tukšu kopiju).
+  if (!lokaliIrDati && !lokalsMainits) return 'lejupieladet';
   if (zinamaVersija === null || zinamaVersija === undefined) return lokaliIrDati ? 'izvele' : 'lejupieladet';
   if (String(attalais.version) === String(zinamaVersija)) return lokalsMainits ? 'augsupieladet' : 'nekas';
   return lokalsMainits ? 'izvele' : 'lejupieladet';
@@ -21,6 +24,7 @@ export const datuApraksts = (d) => `${d.rekini?.length || 0} rēķini, ${d.autor
  *   dati(), aizstatDatus(d),       — pārlūka dati; aizstāšana nesaucas par lietotāja izmaiņu
  *   uzTekstu(d), noTeksta(t),      — JSON pārveidošana (eksportet / importet)
  *   jautat({ virsraksts, teksts, pogas: [{ id, teksts }] }) → Promise<id>,
+ *   atsaistitKontu(),             — noņem konta piesaisti datos (izvēlēts nepareizs konts)
  *   apstiprinat(teksts) → Promise<boolean>,
  *   baze(), rakstitBazi(d),        — pēdējā kopīgā versija trīspusējai apvienošanai
  *   zinot(teksts),                 — īss paziņojums lietotājam
@@ -61,6 +65,20 @@ export function izveidotSinhronizatoru(deps) {
     bazei(d);
   }
 
+  /** Drive nav datu un pārlūkā arī nav: visticamāk izvēlēts cits konts. Nesākt klusi tukšu grāmatvedību. */
+  async function vaiSaktJaunu(konts) {
+    const izv = await deps.jautat({
+      virsraksts: 'Šajā Google kontā rīka datu nav',
+      teksts: `Kontā ${konts || ''} nav atrasta grāmatvedība (mape „${drive.SAKNES_MAPE}” ar failu ${drive.DATU_FAILS}).\n\nJa grāmatvedība ir citā Google kontā, pieslēdzies tam. Ja mape „${drive.SAKNES_MAPE}” Drive ir pārvietota, atgriez to „Mans disks” sākumā un pieslēdzies vēlreiz.\n\nJaunu, tukšu grāmatvedību šajā kontā sāc tikai tad, ja tā ir pirmā reize.`,
+      pogas: [{ id: 'cits', teksts: 'Pieslēgties citam kontam' }, { id: 'jauns', teksts: 'Sākt jaunu grāmatvedību' }, { id: 'atcelt', teksts: 'Atcelt' }]
+    });
+    if (izv === 'jauns') return true;
+    drive.aizmirstAtslegu();
+    deps.rakstitMeta({});
+    deps.atsaistitKontu?.();
+    return false;
+  }
+
   /** Viens sinhronizācijas solis. attalais: undefined = noskaidrot pašam. */
   async function solis(attalais) {
     let m = deps.meta();
@@ -75,6 +93,7 @@ export function izveidotSinhronizatoru(deps) {
     const lokalie = deps.dati();
     const darbiba = izlemt({ zinamaVersija: m.versija, attalais, lokalsMainits: !!m.mainits, lokaliIrDati: irDati(lokalie) });
     if (darbiba === 'nekas') return 'nekas';
+    if (darbiba === 'izveidot' && !irDati(lokalie) && !(await vaiSaktJaunu(m.konts))) return 'atcelts';
     if (darbiba === 'izveidot' || darbiba === 'augsupieladet') { await augsupieladet(deps.meta()); return darbiba; }
     if (darbiba === 'lejupieladet') { await lejupieladet(m, attalais); return darbiba; }
 
@@ -130,7 +149,11 @@ export function izveidotSinhronizatoru(deps) {
     if (!piesaistits && !(await deps.apstiprinat(`Pieslēgt grāmatvedību Google kontam ${epasts}?\n\nTurpmāk rīks šajā pārlūkā strādās tikai ar šo kontu.`))) {
       drive.aizmirstAtslegu(); return 'atcelts';
     }
-    const mapesId = await drive.mape(drive.SAKNES_MAPE);
+    let mapesId = await drive.mape(drive.SAKNES_MAPE, null, false);
+    if (!mapesId) {
+      if (!irDati(deps.dati()) && !(await vaiSaktJaunu(epasts))) return 'atcelts';
+      mapesId = await drive.mape(drive.SAKNES_MAPE);
+    }
     deps.rakstitMeta({ ...deps.meta(), konts: epasts, mapesId });
     deps.piesaistitKontu?.(epasts);                               // konts glabājas arī datos: citas ierīces to pārbauda
     return sinhronizet();

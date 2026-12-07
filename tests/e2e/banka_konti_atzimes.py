@@ -37,8 +37,8 @@ def ok(c,t):
     print(('✓ ' if c else '✗ ')+t)
     if not c: kl.append(t)
 with sync_playwright() as p:
-    b=p.chromium.launch(); c=b.new_context(viewport={'width':1280,'height':900}, accept_downloads=True)
-    c.add_init_script("sessionStorage.setItem('gramatvediba:bez-drive','1')")
+    b=p.chromium.launch(); c=b.new_context(viewport={'width':1280,'height':900}, accept_downloads=True); c.add_init_script("window.showSaveFilePicker=undefined;")
+    c.add_init_script("window.showSaveFilePicker=undefined;sessionStorage.setItem('gramatvediba:bez-drive','1')")
     c.route('https://fonts.googleapis.com/**', lambda r: r.abort()); c.route('https://fonts.gstatic.com/**', lambda r: r.abort())
     pg=c.new_page(); pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type=='error' and 'ERR_FAILED' not in m.text else None)
     W=lambda x: pg.wait_for_timeout(int(x*1000))

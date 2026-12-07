@@ -11,7 +11,7 @@ csv='\r\n'.join(['"Klienta konts";"Ieraksta tips";"Datums";"Saņēmējs/Maksāt�
 open(OUT+'/t.csv','w').write(csv)
 errs=[]; ok=lambda c,t: print(('✓ ' if c else '✗ ')+t)
 with sync_playwright() as p:
-    b=p.chromium.launch(); pg=b.new_page(accept_downloads=True); pg.add_init_script("sessionStorage.setItem('gramatvediba:bez-drive','1')")
+    b=p.chromium.launch(); pg=b.new_page(accept_downloads=True); pg.add_init_script("window.showSaveFilePicker=undefined;sessionStorage.setItem('gramatvediba:bez-drive','1')")
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type=='error' else None)
     pg.goto('http://localhost:8124/#banka'); pg.evaluate("localStorage.clear()"); pg.reload(); time.sleep(0.5)
     pg.set_input_files('#csv',OUT+'/t.csv'); time.sleep(0.5)

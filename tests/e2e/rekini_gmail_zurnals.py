@@ -35,7 +35,7 @@ TI = {'v': {'aud': CID, 'scope': 'openid https://www.googleapis.com/auth/userinf
 with sync_playwright() as p:
     b=p.chromium.launch()
     def lapa(**opts):
-        c=b.new_context(**opts, accept_downloads=True); c.add_init_script("sessionStorage.setItem('gramatvediba:bez-drive','1')")
+        c=b.new_context(**opts, accept_downloads=True); c.add_init_script("window.showSaveFilePicker=undefined;sessionStorage.setItem('gramatvediba:bez-drive','1')")
         c.route('https://accounts.google.com/gsi/client', lambda r: r.fulfill(status=200, content_type='application/javascript', body=GIS))
         c.route('https://oauth2.googleapis.com/**', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps(TI['v'])))
         c.route('https://www.googleapis.com/upload/gmail/**', gmail_route)
@@ -47,7 +47,7 @@ with sync_playwright() as p:
     pg=lapa(viewport={'width':1280,'height':900})
     # ---------- Meklēšana ----------
     pg.goto('http://localhost:8126/#rekini'); pg.reload(); pg.wait_for_timeout(500)
-    rows=lambda: pg.locator('#rTab tbody tr').count()
+    rows=lambda: pg.locator('#rTab tbody tr:not(.r-cet):not(.r-men)').count()
     ok(rows()==3, 'visi 3 rēķini')
     pg.fill('#fTeksts','ziemassvetku animacijas'); pg.wait_for_timeout(200)
     ok(rows()==1 and 'Parauga teātris' in pg.inner_text('#rTab'), 'teksts bez garumzīmēm un citā locījumā atrod 1')
