@@ -38,3 +38,18 @@ test('VID versija tiek atkārtota precīzi; pareizā D3 dod instrukcijas', () =>
   assert.match(s.soli.join('\n'), /rindā 25 jābūt 153,01 € \(atmaksa\)/);
   assert.ok(s.piezimes.some((p) => /VSAOI deklarācijā/.test(p)));
 });
+
+test('D06: lietotāja labotā VSAOI tiek ņemta vērā, un D lapā 6. rindā tiek prasīts jaunais skaitlis', () => {
+  const v = lasitVidDeklaraciju(XML), d3k = { ienemumi: 12000, izdevumi: 6000, apliekamie: 6000 };
+  const bez = salidzinat(v, d3k, n, 1800);                       // bez lietotāja D06: izmanto VID XML (2000)
+  assert.equal(bez.pareizi.r6, 2000);
+  const ar = salidzinat(v, d3k, n, 1800, 2300);
+  assert.equal(ar.pareizi.r6, 2300);
+  assert.ok(ar.rindas.find((r) => r.lapa === 'D' && r.pareizi === 2300 && r.vid === 2000 && r.darbiba === 'ievadit'));
+  assert.match(ar.soli.join('\n'), /ieraksti 2 300,00 € \(tagad 2 000,00 €\)/);
+  assert.ok(ar.piezimes.some((p) => /Sarakste ar VID/.test(p)));
+  const liels = { ienemumi: 40000, izdevumi: 0, apliekamie: 40000 };
+  assert.ok(salidzinat(v, liels, n, 1800, 2300).pareizi.r18 < salidzinat(v, liels, n, 1800).pareizi.r18);   // lielāks D06 samazina IIN
+  const tads = salidzinat(v, d3k, n, 1800, 2000);                // tāda pati kā XML: nekas nav jāmaina
+  assert.equal(tads.pareizi.r6, 2000);
+});

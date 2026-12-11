@@ -1,2 +1,2 @@
 // Rīka versija. Jāsakrīt ar VERSIJA failā sw.js (to pārbauda tests).
-export const VERSIJA = '2026-12-07.2';
+export const VERSIJA = '2026-12-11.2';

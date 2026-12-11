@@ -106,12 +106,12 @@ export async function izveidotFailu(nosaukums, mapesId, saturs, tips = 'applicat
   const robeza = 'gramatvediba' + Math.random().toString(36).slice(2);
   const meta = JSON.stringify({ name: nosaukums, parents: [mapesId], mimeType: tips });
   const body = new Blob([`--${robeza}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${robeza}\r\nContent-Type: ${tips}\r\n\r\n`, saturs, `\r\n--${robeza}--`]);
-  return pieprasit(`${UPLOAD}/files?uploadType=multipart&fields=id,version,modifiedTime,webViewLink`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${robeza}` }, body });
+  return pieprasit(`${UPLOAD}/files?uploadType=multipart&fields=id,version,modifiedTime,webViewLink,parents`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${robeza}` }, body });
 }
 
 /** Pārraksta esoša faila saturu. */
 export const atjaunotFailu = (id, saturs, tips = 'application/json') =>
-  pieprasit(`${UPLOAD}/files/${encodeURIComponent(id)}?uploadType=media&fields=id,version,modifiedTime,webViewLink`, { method: 'PATCH', headers: { 'Content-Type': tips }, body: saturs });
+  pieprasit(`${UPLOAD}/files/${encodeURIComponent(id)}?uploadType=media&fields=id,version,modifiedTime,webViewLink,parents`, { method: 'PATCH', headers: { 'Content-Type': tips }, body: saturs });
 
 /** Kopija citā mapē (rezerves kopijām). */
 export const kopet = (id, nosaukums, mapesId) =>
@@ -131,11 +131,14 @@ export async function mapePecCela(saknesId, cels, kesh = {}) {
   return vecaks;
 }
 
+/** Faila mapes (vecāku) id; tukšs masīvs, ja nav zināmi. */
+export async function vecaki(id) { const m = await pieprasit(`${API}/files/${encodeURIComponent(id)}?fields=parents`); return m.parents || []; }
+
 /** Pārvieto failu uz citu mapi (un, ja dots, pārdēvē). Fails netiek dzēsts. Atgriež { id, webViewLink }. */
 export async function parvietot(id, mapesId, nosaukums) {
   const m = await pieprasit(`${API}/files/${encodeURIComponent(id)}?fields=parents`);
   const nonemt = (m.parents || []).filter((p) => p !== mapesId).join(',');
-  return pieprasit(`${API}/files/${encodeURIComponent(id)}?addParents=${encodeURIComponent(mapesId)}${nonemt ? `&removeParents=${encodeURIComponent(nonemt)}` : ''}&fields=id,webViewLink`,
+  return pieprasit(`${API}/files/${encodeURIComponent(id)}?addParents=${encodeURIComponent(mapesId)}${nonemt ? `&removeParents=${encodeURIComponent(nonemt)}` : ''}&fields=id,webViewLink,parents`,
     { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nosaukums ? { name: nosaukums } : {}) });
 }
 

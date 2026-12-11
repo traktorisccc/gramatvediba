@@ -11,7 +11,7 @@ const ie = {
   ieraksti: [
     { datums: '2026-01-10', partneris: 'Teātris A', info: 'Rēķins #1', veids: '90.13', summa: 2000 },
     { datums: '2026-01-20', partneris: 'Studija B', info: 'Rēķins #2', veids: '59.11', summa: 300 },
-    { datums: '2026-05-05', partneris: 'Skola C', info: 'Lekcija', veids: 'lekcija-pakalpojums', summa: 150 }
+    { datums: '2026-05-05', partneris: 'Skola C', info: 'Lekcija', veids: 'bez-normas', summa: 150 }
   ],
   darijumi: [
     { datums: '2026-01-10', partneris: 'Teātris A', info: 'Rēķins #1', virziens: 'K', summa: 2000, kategorija: 'Saimnieciskā darbība', aprekina: true, piesaiste: 'Rēķins #1', nodokluGads: '', avots: 'bankas izraksts' },

@@ -67,3 +67,30 @@ export function gadaDeklaracija(c, n) {
   const starpiba = r2(r18 + r19 - r23);
   return { r1, r6, r8, r9, r10, r11, baze, r18, r19, r23, attaisnotieParnests: r2(Math.max(0, pieejami - r8)), r24: starpiba > 0 ? starpiba : 0, r25: starpiba < 0 ? -starpiba : 0 };
 }
+
+const skaitlis = (v) => { const x = Number(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return Number.isFinite(x) ? x : 0; };
+const irTuks = (v) => v === undefined || v === null || String(v).trim() === '';
+
+/**
+ * Pieņēmumi tekošā gada IIN aplēsei no iepriekšējā gada deklarācijas: tās pašas pensiju fondu/dzīvības apdrošināšanas iemaksas (D09)
+ * un iepriekšējos gados uzkrātie attaisnotie izdevumi, kas pārnesti uz šo gadu (D08). Aizpilda tikai tukšos laukus.
+ * g: šī gada EDS dati; iepr: { g: iepriekšējā gada EDS dati, d: iepriekšējā gada gadaDeklaracija rezultāts } vai null.
+ * Atgriež { dzivibasIemaksas, attaisnotie, pienemts: { dzivibas, attaisnotie } }.
+ */
+export function ieprPienemumi(g, iepr) {
+  const rez = { dzivibasIemaksas: skaitlis(g?.dzivibasIemaksas), attaisnotie: skaitlis(g?.attaisnotie), pienemts: { dzivibas: false, attaisnotie: false } };
+  if (!iepr) return rez;
+  if (irTuks(g?.dzivibasIemaksas) && skaitlis(iepr.g?.dzivibasIemaksas) > 0) { rez.dzivibasIemaksas = r2(skaitlis(iepr.g.dzivibasIemaksas)); rez.pienemts.dzivibas = true; }
+  if (irTuks(g?.attaisnotie) && (iepr.d?.attaisnotieParnests || 0) > 0) { rez.attaisnotie = r2(iepr.d.attaisnotieParnests); rez.pienemts.attaisnotie = true; }
+  return rez;
+}
+
+/** Cik pensiju fondu/dzīvības apdrošināšanas iemaksu vēl var atskaitīt (griesti: % no D01 un absolūtais maksimums) un cik IIN tas ietaupa. */
+export function aipRezerve(d, n) {
+  const griesti = r2(Math.min(r2(d.r1 * n.dzivibasApdrosinasanaMaxDala / 100), n.dzivibasApdrosinasanaMaxSumma ?? Infinity));
+  const velVar = r2(Math.max(0, griesti - d.r9));
+  const likme = d.baze > n.iinSlieksnis ? n.iinAugstaLikme : n.iinLikme;
+  // Ietaupījums nevar pārsniegt bāzi, no kuras IIN vispār tiek rēķināts
+  const ietaupijums = r2(Math.min(velVar, d.baze) * likme / 100);
+  return { griesti, velVar, likme, ietaupijums };
+}

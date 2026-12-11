@@ -55,7 +55,7 @@ export function parskatsLapas(ie) {
     ['Avots', n.avots || '', ''],
     [T('Darba veidi un nosacīto izdevumu normas (MK noteikumi Nr. 899, 57. punkts)', 'sadala')],
     [T('Kods', 'galva'), T('Norma, %', 'galvaN'), T('Nosaukums', 'galva')],
-    ...Object.entries(DARBA_VEIDI).map(([k, v]) => [k, v.norma, v.nosaukums + (v.gaidaVid ? ' (gaida VID uzziņu)' : '') + (v.piezime ? ` (${v.piezime})` : '')])
+    ...Object.entries(DARBA_VEIDI).map(([k, v]) => [k, v.norma, v.nosaukums + (v.piezime ? ` (${v.piezime})` : '')])
   ] };
 
   // ---------- Žurnāls ----------
@@ -83,7 +83,7 @@ export function parskatsLapas(ie) {
   const zb = Math.max(zp, zurnals_.rindas.length);
   if (zurnals_.rindas.length === 1) zurnals_.rindas.push([T('Šajā gadā nav saimnieciskās darbības ieņēmumu.', 'piezime')]);
   zurnals_.rindas.push([T('Gadā kopā', 'b'), '', '', '', '', '', '', ST('H', zp, zb, zj.kopa.ienemumi), ST('I', zp, zb, zj.kopa.nosacitie), ST('J', zp, zb, zj.kopa.ienakums), ST('K', zp, zb, zj.kopa.neieskaitits)]);
-  zurnals_.rindas.push([], [T('Ieņēmumi uzskaitīti naudas saņemšanas dienā (pēc bankas izraksta). Nosacītie izdevumi = ieņēmumi × darba veida norma. Kolonnā „Nodokļi jau samaksāti” ir ienākumi, no kuriem nodokļus jau samaksāja izmaksātājs vai AKKA/LAA: tie redzami pilnībai, bet neietilpst ceturkšņa ziņojumos un D3.', 'piezime')]);
+  zurnals_.rindas.push([], [T('Ieņēmumi uzskaitīti naudas saņemšanas dienā (pēc bankas izraksta). Nosacītie izdevumi = ieņēmumi × darba veida norma' + '. Kolonnā „Nodokļi jau samaksāti” ir ienākumi, no kuriem nodokļus jau samaksāja izmaksātājs vai AKKA/LAA: tie redzami pilnībai, bet neietilpst ceturkšņa ziņojumos un D3.', 'piezime')]);
   const Z = (k) => `'Žurnāls'!$${k}$${zp}:$${k}$${zb}`;
 
   // ---------- Ceturkšņi ----------

@@ -3,13 +3,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { menesuIenakumi, ceturksnaZinojums, vsaoiMenesim } from '../src/calc.js';
+import { DARBA_VEIDI } from '../src/darbaVeidi.js';
+
+// VID piemērs rēķina ar 25 % normu; rīkā lekcijām 25 % automātiski vairs netiek piemēroti, tāpēc testam tiek pievienots tikai testa darba veids.
+DARBA_VEIDI['tests-25'] = { nosaukums: 'Tikai testam', norma: 25 };
 
 const n2026 = JSON.parse(readFileSync(new URL('../rules/2026.json', import.meta.url)));
 
 test('Rolands: 25 % norma, jūlijs 610 €, septembris 2100 €', () => {
   const m = menesuIenakumi([
-    { datums: '2026-07-20', summa: 610, veids: 'lekcija-autorligums', kategorija: 'sd' },
-    { datums: '2026-09-15', summa: 2100, veids: 'lekcija-autorligums', kategorija: 'sd' }
+    { datums: '2026-07-20', summa: 610, veids: 'tests-25', kategorija: 'sd' },
+    { datums: '2026-09-15', summa: 2100, veids: 'tests-25', kategorija: 'sd' }
   ], 2026);
   const q3 = ceturksnaZinojums(m, 3, n2026);
   assert.equal(q3.kopa.vsaoi, 242.35);

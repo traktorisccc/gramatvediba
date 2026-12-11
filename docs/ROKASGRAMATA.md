@@ -2,7 +2,7 @@
 
 Šis dokuments ir domāts tam, kurš rīku mainīs nākotnē: īpašniekam kopā ar Claude jaunā čatā vai jebkuram izstrādātājam. Tajā ir aprakstīts, **kā rīks uzbūvēts**, **kāpēc** daudzi lēmumi pieņemti tieši tā un **kā droši izlaist jaunu versiju**.
 
-Pēdējo reizi atjaunināts: versija **2026-12-07.2** (07.12.2026.).
+Pēdējo reizi atjaunināts: versija **2026-12-11.2** (11.12.2026.).
 
 > **Noteikums:** šo failu papildina katrā versijā, kurā mainās uzbūve, datu formāts, nodokļu loģika vai lēmumi. Ja kods un rokasgrāmata atšķiras, pareizs ir kods, un rokasgrāmata jāizlabo.
 
@@ -65,8 +65,10 @@ Rīks saimnieciskās darbības veicējam vispārējā nodokļu režīmā (Latvij
 | `src/noteikumi.js` | Gada noteikumi = fails + lietotāja labojumi (`dati.noteikumi`); labojamo lauku saraksts (`LAUKI`), izmaiņas, ievades pārbaude, atgādinājums par nākamo gadu. |
 | `fonts/` | `GramatvedibaSans` (Liberation Sans 2.1.5 apakškopa, SIL OFL) rēķina PDF. Virsrakstu fonts lapā: Press Start 2P (Google Fonts). |
 | `src/app.js` | Visa saskarne: skati (Pārskats, Rēķini, Autorlīgumi, Banka, Žurnāls, Ceturkšņa ziņojums, Gada deklarācija, Iestatījumi), sākuma ekrāns, notikumi. Lielākais fails. |
-| `src/calc.js` | Aprēķinu kodols (tīras funkcijas): ienākumi pa mēnešiem, VSAOI, ceturkšņa ziņojums, D3, D lapa. |
-| `src/darbaVeidi.js` | Darba veidi un nosacīto izdevumu normas. |
+| `src/calc.js` | Aprēķinu kodols (tīras funkcijas): ienākumi pa mēnešiem, VSAOI, ceturkšņa ziņojums, D3, D lapa, tekošā gada IIN aplēses pieņēmumi (`ieprPienemumi`) un iemaksu rezerve decembrī (`aipRezerve`). |
+| `src/darbaVeidi.js` | Darba veidi un nosacīto izdevumu normas; lekcija ar autorlīgumu (`jaIzverte`, norma 0) un brīdinājuma teksts. |
+| `src/iesniegums.js` | Iesnieguma teksta sagatave VID (EDS „Sarakste ar VID”) par ceturkšņa ziņojuma precizēšanu pēc termiņa. |
+| `src/vecaisZurnals.js` | Vecā Excel žurnāla nolasīšana (visas lapas), salīdzināšana ar rīka ienākumiem un rēķinu numuru iztrūkumi. Fails tiek lasīts tikai atmiņā. |
 | `src/banka.js` | Swedbank CSV nolasīšana, maksājumu klasifikācija un piesaiste rēķiniem/līgumiem. |
 | `src/konti.js` | Vairāki konti (atpazīšana, arhīva kodu sadursmes), izrakstu periodi, ar roku ievadītu ienākumu apvienošana, nodokļu samaksas atzīmes un to salīdzināšana ar izrakstu. |
 | `src/meklesana.js` | Rēķinu un bankas darījumu meklēšana/filtri (bez garumzīmēm, ar latviešu galotņu celmiem). |
@@ -96,13 +98,13 @@ Viens JSON objekts (`src/glabatuve.js`, `TUKSI_DATI`). **Lauki tiek tikai pievie
 | `versija` | Datu formāta versija (1). |
 | `profils` | Lietotāja rekvizīti, logo (data URL), `nakamaisNr` (nākamais rēķina numurs; numerāciju restartē lietotājs pats). |
 | `pasutitaji[]` | `{ id, nosaukums, regNr, adrese{iela,pilseta,indekss,valsts}, epasts, konts, banka, bic, veidne: 'standarta'|'hanzas', budzetaIestade }` |
-| `rekini[]` | `{ id, nr, datums, termins, pasutitajsId, valoda, veids, ligumaNr, periods, pozicijas[{nosaukums,daudzums,cena}], nosutits, nosutitsKam ('e-adrese' = nosūtīts no latvija.gov.lv), samaksatsCitur{datums}, pdfDrive, driveFails }`. `pdfDrive`/`driveFails` = `{ id, saite, nosaukums, cels }` (`cels` = mape, kur fails ir, piem. `2026/Rēķini/12 decembris`). |
+| `rekini[]` | `{ id, nr, datums, termins, pasutitajsId, valoda, veids, ligumaNr, periods, pozicijas[{nosaukums,daudzums,cena}], nosutits, nosutitsKam ('e-adrese' = nosūtīts no latvija.gov.lv), samaksatsCitur{datums}, pdfDrive, driveFails }`. `pdfDrive`/`driveFails` = `{ id, saite, nosaukums, cels, mapeId }` (`cels` = mape, kur fails ir, piem. `2026/Rēķini/12 decembris`; `mapeId` = Drive mapes id, no kura veido saiti „Drive mape ↗”; vecajiem ierakstiem to noskaidro pēc pirmā klikšķa). |
 | `dzestieRekini[]` | Dzēsto rēķinu pēdas: `{ id, nr, datums, pasutitajsId, summa, dzests, numursAtbrivots, faili[{id,nosaukums,parvietots}] }`. Ja `numursAtbrivots` = false, sarakstā pelēka rinda „#N dzēsts” un numurs netiek izmantots atkārtoti. Nekur citur (kopsummas, žurnāls, banka) netiek skaitīti. |
 | `autorligumi[]` | `{ id, nr, pasutitajsId, datums, summa, veids, izmaksatajsIetur, projekts, pdfDrive }` |
 | `darijumi[]` | Bankas darījumi un ar roku ievadītie: `{ arhivaKods, bankasKods?, konts?, datums, partneris, info, summa, valuta, virziens 'K'|'D', kategorija, saite{tips:'rekins'|'autorligums',kods,nr}?, veids?, nodokluGads? (VID maksājumiem), arRoku?, avots? }` |
 | `maksataji{}` | Atcerētās kategorijas: normalizēts maksātāja nosaukums → kategorija. |
 | `gadi{}` | Gads → EDS dati: `d1Apliekamie, d1Ieturetais, citiNodokli, dzivibasIemaksas, attaisnotie, vsaoiDeklareta, vidDekl{…}` (VID XML skaitļi). |
-| `samaksas{}` | Atzīmes „Iesniegts un samaksāts”: `'2026-C1'` (ceturkšņa VSAOI), `'2026-IIN'` → `{ zinots, maksajumi[{summa,datums}] }`; `'2025-norekinats'` → `{ datums }`. IIN atmaksa: `zinots` < 0, saņemtā atmaksa — maksājums ar mīnusu. |
+| `samaksas{}` | Atzīmes „Iesniegts un samaksāts”: `'2026-C1'` (ceturkšņa VSAOI), `'2026-IIN'` → `{ zinots, maksajumi[{summa,datums}], labots?{datums,zinotsPirms} }` (`labots` — ceturkšņa ziņojums labots pēc termiņa ar VID iesniegumu); `'2025-norekinats'` → `{ datums }`. IIN atmaksa: `zinots` < 0, saņemtā atmaksa — maksājums ar mīnusu. |
 | `konti{}` | IBAN → `{ nosaukums }`. |
 | `izraksti{}` | `'IBAN|no|lidz'` → `{ konts, no, lidz }` — ielādētie izrakstu periodi. |
 | `noteikumi{}` | Gads → lietotāja gada noteikumu labojumi: tikai vērtības, kas atšķiras no sākuma vērtībām, + `bazesGads` (rīkā izveidotam gadam bez faila), `izveidots`, `parbaudits` (datums, kad saglabāts — tad „pārbaudi” atzīmes vairs nerāda). Apvienojas pa gadiem (`KARTES`). |
@@ -149,7 +151,11 @@ Visi aprēķini ir mehāniski, pēc konkrētā gada noteikumiem (`gadaNoteikumi`
 
 ### Ieņēmumi un normas
 - Ieņēmumi tiek uzskaitīti **naudas saņemšanas dienā** (bankas izraksta datums), nevis rēķina datumā.
-- Nosacītie izdevumi = ieņēmumi × darba veida norma (`src/darbaVeidi.js`). 50 % mākslas jaunradei (90.13 — noklusējums), 90.12, 59.11, 74.12, 74.14. Lekcijām 25 % / 0 % (gaida VID uzziņu).
+- Nosacītie izdevumi = ieņēmumi × darba veida norma (`src/darbaVeidi.js`). 50 % mākslas jaunradei (90.13 — noklusējums), 90.12, 59.11, 74.12, 74.14. 
+- **Lekcijas un darbnīcas (VID uzziņa, 12.2026.):**
+  - *Lekcija ar autorlīgumu* (`lekcija-autorligums`, `jaIzverte`): VID 25 % nav apstiprinājis un raksta, ka lekcijas lasīšana parasti nav autordarbs, tāpēc norma automātiski ir **0** (nevis 25 %), un rīks tikai brīdina „jāizvērtē”. Tas neliedz 50 % pārējiem ienākumiem.
+  - *Darbnīca, kuras rezultāts ir autordarbs* (`darbnica-autordarbs`) ar autorlīgumu → 50 %.
+  - Lietotājs lekcijas nepieņem kā pakalpojumu: tādus darbus veido kā radošas darbnīcas ar autorlīgumu. Darba veida „lekcija kā pakalpojums” un 50 % normas liegšanas visam gadam rīkā nav (izņemts versijā 2026-12-11.2).
 - **Lēmums:** rēķini bez autorlīguma par to pašu darba veidu arī saņem 50 % normu (lietotājam to apstiprinājis VID), ja darbības joma reģistrēta VID profilā.
 - **Lēmums:** ienākumi, no kuriem nodokļus ieturēja izmaksātājs (`nodokli-samaksaja-izmaksatajs`), un AKKA/LAA **neiet** saimnieciskās darbības ieņēmumos, ceturkšņa ziņojumos un D3 (tie ir D1, ko EDS aizpilda pats). Žurnālā tie redzami kolonnā „Nodokļi jau samaksāti”.
 
@@ -160,6 +166,8 @@ Pa mēnešiem: ienākums = ieņēmumi − nosacītie izdevumi. Ja ienākums ≥ 
 - D3: ieņēmumi (5. rinda), nosacītie izdevumi (6.), apliekamie (8.). Rindu numuri — `rules/<gads>.json` (`d3Rindas`, `dRindas`).
 - **D01** = D1 apliekamie + D3 apliekamie.
 - **D06** = VSAOI. Prioritāte: iesniegtā summa (`gadi.vsaoiDeklareta`, no VID XML D06) → atzīmētajos ceturkšņos iesniegtā (`samaksas.zinots`) → aprēķinātā. EDS izmanto iesniegtos ziņojumus, nevis „pareizo” summu.
+  - **VID salīdzinājumā** (`vidDeklaracija.salidzinat`, 5. parametrs `d06Lietotaja`) D06 ir lietotāja labotā vērtība (`gadi.vsaoiDeklareta`), nevis VID XML; ja tā atšķiras no XML, D lapas 6. rinda ir „ieraksti EDS” ar skaitli un pastāv piezīme par vienlaicīgu iesniegumu.
+  - **Ziņojuma labošana pēc termiņa:** pašnodarbinātā ziņojumu EDS var precizēt tikai vienu mēnesi pēc maksāšanas termiņa. Vēlāk: iesniegums EDS „Sarakste ar VID” (kļūdas būtība, pareizais aprēķins, pamatojošie dokumenti, precizētā ziņojuma veidlapa) **vienlaikus** ar precizētu gada deklarāciju (D3 un D06). Ceturkšņa panelī pēc termiņa ir poga „Labots ar VID iesniegumu” (`samaksas[…].labots`; jaunā iesniegtā summa iet `zinots`, un gada D06 `vsaoiDeklareta` var tikt mainīta par starpību ar apstiprinājumu) un poga „Iesnieguma teksts VID” (`src/iesniegums.js`).
 - **D09** = min(šī gada pensiju fondu / dzīvības apdr. iemaksas, 10 % no D01, 4000).
 - **D08** = min(600 €, pieejamie attaisnotie izdevumi ieskaitot pārnestos no iepriekšējiem gadiem, max(0, D01 − D06 − D09 − D11)). Pārējais tiek pārnests (VID „LimitsKopa”).
 - **D11** = neapliekamais minimums × 12.
@@ -169,6 +177,9 @@ Pa mēnešiem: ienākums = ieņēmumi − nosacītie izdevumi. Ja ienākums ≥ 
 
 ### VID deklarācijas XML imports (`vidDeklaracija.js`)
 No EDS lejupielādētā `DokIINGDv…` XML tiek nolasīti **tikai skaitļi** (D1, D1¹, D3, D4 ar `SummaIA` un pārnestajiem gadiem, AIP iemaksas, D rindas). Personas kods, IBAN, adrese, tālrunis netiek nolasīti. `gadaLauki()` aizpilda gada laukus; `salidzinat()` dod rindas „VID versija / pareizi / ko darīt” un soļus, kas parādās arī Excel lapā „Kā aizpildīt EDS”.
+
+### Tekošā gada IIN aplēse (`gadaAprekins` `app.js`, `calc.ieprPienemumi`)
+Ja gadam (tekošajam vai nākamajam) nav EDS datu (nav ielādēta VID deklarācija), bet iepriekšējam gadam ir, tukšos laukus aizpilda ar **pieņēmumiem**: tās pašas pensiju fondu/dzīvības apdrošināšanas iemaksas (D09, līdz 10 % no D01) un iepriekšējos gados uzkrātie, uz šo gadu pārnestie attaisnotie izdevumi (D08, līdz 600 €). Lietotāja ievadīta vērtība (arī 0) pieņēmumu aizstāj. Pārskatā un Deklarācijā redzama piezīme „pieņemts kā iepriekšējā gadā”. Decembrī Pārskatā ir padoms (`aipRezerve`): cik vēl var izmantot iemaksām līdz 31.12. un cik IIN tas aptuveni ietaupa.
 
 ### Atlikums ar VID (`nodokluAtlikums` `app.js`)
 Atlikums = VSAOI (D06 loģika) + IIN (D24 − D25) − samaksātais. Samaksāto ņem no **atzīmēm „Iesniegts un samaksāts”**; ja gadam atzīmju nav — no bankas izrakstu VID maksājumiem (tikai aplēse). **Lēmums:** starpību pēc izrakstiem nesaukt par parādu — VID vienotais nodokļu konts ir viens maks, VID var ieskaitīt pārmaksu, ko izrakstā neredz. Galīgā pārbaude ir EDS „Nodokļu parāds 0,00”; tad lietotājs atzīmē „Ar VID viss norēķināts” (`samaksas['<gads>-norekinats']`).
@@ -189,11 +200,11 @@ Ja pēc atzīmēšanas aprēķins mainās (piemēram, vēlāk ielādēts ienāku
 
 ## 7. Rēķini
 
-- Numerācija viena visiem rēķiniem, automātiska; izskats atkarīgs no pasūtītāja veidnes („#22” vai „Nr. 025”). Termiņš = datums + 14 dienas.
+- Numerācija viena visiem rēķiniem, automātiska; izskats atkarīgs no pasūtītāja veidnes („#22” vai „Nr. 025”). Termiņš pēc noklusējuma = datums + 14 dienas (`TERMINA_DIENAS`); rēķina formā to var mainīt (`rekini[].termins`). Kamēr termiņš nav mainīts ar roku, tas mainās līdzi datumam; mainītais termiņš nonāk PDF, e-rēķina XML un Hanzas Perons Excel (visi lieto `r.termins`).
 - **Standarta veidne:** PDF (logo, „Rēķins sagatavots elektroniski un ir derīgs bez paraksta”, summa vārdiem) + e-rēķins XML. Budžeta iestādēm XML saglabājas arī Drive.
 - **Hanzas Perons:** viņu Excel paraugs, ko lietotājs ielādē vienreiz; rīks aizpilda tikai noteiktās šūnas, atrodot tās pēc uzrakstiem.
 - **Faili un nosaukumi:** PDF un XML — `Vards_Uzvards_rekins_<nr>_<gads>_<Pasutitajs>.pdf/.xml` (`rekinaFailaVards`, `pdf.js`), tāpat arī Drive; Hanzas Perons — `blankasFailaVards`. Pogas PDF/XML/Excel: Chrome un Edge atver „Saglabāt kā” (`showSaveFilePicker`, saturs tiek sagatavots pēc vietas izvēles, jo logs jāatver uzreiz pēc klikšķa); Firefox un Safari šo logu lapai neļauj — tur parasta lejupielāde kā `application/octet-stream`, lai pārlūks failu neatvērtu cilnē.
-- **Saraksts:** pa ceturkšņiem un mēnešiem (jaunākie augšā), katrai grupai skaits un kopsumma (`grupetRekinus`). Budžeta iestādēm poga „Nosūtīts caur e-adresi” (atzīme, ko var atcelt).
+- **Saraksts:** pa ceturkšņiem un mēnešiem (jaunākie augšā), katrai grupai skaits un kopsumma (`grupetRekinus`). Lejupielādes pogas „↓ PDF”, „↓ XML”, „↓ Excel” ir sārtas (`button.lejupl`), lai tās nesajauktu ar Drive saiti „Drive mape ↗”, kas atver mapi, kurā fails ir (`mapeId`). Budžeta iestādēm poga „Nosūtīts caur e-adresi” (atzīme, ko var atcelt).
 - **Dzēšana:** tikai neapmaksātu. Apstiprinājuma logā redzams, kuri Drive faili tiks pārvietoti uz „Dzēstie rēķini”. Pēdējā rēķina numurs tiek atbrīvots; citādi paliek `dzestieRekini` ieraksts un pelēka rinda.
 - **Numerācija:** numurs gadā nekad neatkārtojas (`aiznemtsNumurs`: rēķini un neatbrīvotie dzēstie). Jaunam rēķinam, ja nākamais numurs aizņemts, tiek piešķirts pirmais brīvais (ar paziņojumu). Iestatījumos „Nākamais rēķina nr.” nevar būt ≤ lielākajam šogad izmantotajam; jaunā gadā numerāciju var sākt no 1.
 - **Sūtīšana:** Gmail (`gmail.send`) no rīka loga ar labojamu Kam/Temats/Teksts; MIME ar pielikumu; galvenes aizsargātas pret injekcijām. Tīkla kļūda = „neskaidrs” iznākums (vēstule var būt aizgājusi) — rīks nesaka „nenosūtīts”, bet iesaka pārbaudīt „Nosūtītie”.
@@ -278,12 +289,14 @@ Pārlūka testi lieto viltotu Google (GIS, Drive, Gmail tiek aizstāti ar `page.
 - Bankas formāts: tikai Swedbank CSV.
 - Iespējamās nākotnes idejas un atvērtie jautājumi ir specifikācijas sadaļās „Atklātie jautājumi” un „Nākamajai versijai”.
 - E-rēķina `EndpointID` shēma ar personas kodu jāpārbauda Latvijas nacionālajā standartā.
-- Lekciju normas (25 % / 0 %) gaida VID uzziņu.
+- Vecā žurnāla salīdzināšana (`vecaisZurnals.js`) darbojas ar žurnāla formātu 2020–2025 (kolonnas Apraksts, Datums, Dokumenta nr., Darījuma partneris, Saņemts, Piebildes); citu formātu galvene var netikt atpazīta.
 
 ---
 
 ## Versiju vēsture (īsi)
 
+- **2026-12-11.1** — lekcijas/darbnīcas pēc VID uzziņas (cita veida SD ienākums liedz 50 % normu visam gadam, brīdinājumi, lekcija ar autorlīgumu „jāizvērtē”); D06 kļūda VID salīdzinājumā labota; ceturkšņa ziņojuma labošana ar VID iesniegumu (poga, iesnieguma teksta sagatave); precīzāka tekošā gada IIN aplēse (D09/D08 pieņēmumi, decembra padoms); vecā Excel žurnāla salīdzināšana un numuru iztrūkumi; „Visi gada ienākumi” Pārskatā; maināms rēķina apmaksas termiņš; versijas rinda Iestatījumu apakšā; sārtās lejupielādes pogas; Drive saites uz mapi.
+- **2026-12-11.2** — izņemts darba veids „Lekcija vai darbnīca kā pakalpojums” un 50 % normas liegums visam gadam (un tā brīdinājumi); „Lekcija ar autorlīgumu” paliek kā tikai brīdinājums (norma 0, pārējiem ienākumiem 50 % saglabājas).
 - **2026-12-07.2** — gada noteikumi Iestatījumos (aizslēgti, labošana ar kopsavilkumu, „tavs labojums”, jauna gada izveide, atgādinājums no 1. decembra); `rules/2027.json` (820 € / 570 €, nepārbaudītie lauki atzīmēti); numerācijas restarts jaunā gadā drošs arī apvienojot. Kopā ar 2026-12-07.1 (nepublicēta atsevišķi):
 - **2026-12-07.1** — vairāku logu aizsardzība (cilne + PWA); jautājums, ja Google kontā nav datu; „Saglabāt kā” (Chrome/Edge) un lejupielāde bez atvēršanas; vienoti PDF/XML nosaukumi; Drive mapes pa mēnešiem ar esošo failu pārvietošanu; dzēstie rēķini (mape Drive, pelēka rinda, `dzestieRekini`); numerācijas pārbaude; „Nosūtīts caur e-adresi”; saraksts pa ceturkšņiem un mēnešiem.
 - **2026-11-25.4** — bankas meklēšana un filtri; vairāki konti un izrakstu periodi; ienākums ar roku; atzīmes „Iesniegts un samaksāts” ceturkšņiem un IIN; kopsavilkums ar IIN atmaksu; „Ar VID viss norēķināts”; kolonna „Nodokļi jau samaksāti”; pārlūka testi repozitorijā; šī rokasgrāmata.

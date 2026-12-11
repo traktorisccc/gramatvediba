@@ -1,6 +1,6 @@
 // Grāmatvedības rīka saskarne (1. posms: dati pārlūkā).
-import { r2, menesuIenakumi, ceturksnaZinojums, d3, gadaDeklaracija } from './calc.js';
-import { DARBA_VEIDI } from './darbaVeidi.js';
+import { r2, menesuIenakumi, ceturksnaZinojums, d3, gadaDeklaracija, ieprPienemumi, aipRezerve } from './calc.js';
+import { DARBA_VEIDI, BRIDINAJUMS_IZVERTE } from './darbaVeidi.js';
 import { nolasitSwedbankCsv, klasificet, normalizetNosaukumu, nosaukumiSakrit } from './banka.js';
 import { eRekinsXml } from './eRekins.js';
 import { rekinaKopsumma, rekinaNumursTeksts, rekinaNumursId, naudaLv, datumsLv } from './rekinsHtml.js';
@@ -13,6 +13,8 @@ import { filtretRekinus, filtrsAktivs, filtretDarijumus, darijumuFiltrsAktivs } 
 import { zinamieDarijumi, glabajamaisKods, kontuParklajums, parklats, atrastRokuIerakstu, ceturksnaAtslega, iinAtslega, norekinatsAtslega, samaksatsAtzimei, gadaAtzimes, salidzinatSamaksas } from './konti.js';
 import * as gmail from './gmail.js';
 import { zurnals, IETURETIE } from './zurnals.js';
+import { iesniegumaTeksts } from './iesniegums.js';
+import { nolasitLapas, ierakstiNoLapam, salidzinatZurnalu, numursNoTeksta, numuruIztrukumi } from './vecaisZurnals.js';
 import { lasitVidDeklaraciju, gadaLauki, salidzinat } from './vidDeklaracija.js';
 import { VERSIJA } from './versija.js';
 import { parbauditBlanku, aizpilditBlanku, blankasFailaVards, bankasNosaukums } from './hanzas.js';
@@ -172,7 +174,7 @@ const dzestoCels = (x) => [(x.datums || sodien()).slice(0, 4), 'Rēķini', DZEST
 function rekinaFailaNosaukums(r, veids) {
   return veids === 'xlsx' ? blankasFailaVards(dati.profils.vards, r.datums, r.nr) : rekinaFailaVards(dati.profils.vards, r, pasutitajs(r.pasutitajsId).nosaukums, veids);
 }
-const driveIeraksts = (j, nosaukums, cels, veca = {}) => ({ id: j.id, saite: j.webViewLink || veca.saite || '', nosaukums, cels: cels.join('/') });
+const driveIeraksts = (j, nosaukums, cels, veca = {}) => ({ id: j.id, saite: j.webViewLink || veca.saite || '', nosaukums, cels: cels.join('/'), mapeId: j.parents?.[0] || veca.mapeId || '' });
 /** Pārvieto Drive failu uz mapi pēc ceļa. Atgriež Drive atbildi vai null, ja faila Drive vairs nav. */
 async function parvietotDrive(id, cels, nosaukums) {
   const meginat = async () => drive.parvietot(id, await drive.mapePecCela(driveMeta().mapesId, cels, mapjuKesh), nosaukums);
@@ -241,9 +243,22 @@ async function augsupieladetPdf(fl, cels, nosaukums) {
   if (!driveGatavs()) { toast('Vispirms pieslēdzies Google Drive (josla lapas augšā).'); return null; }
   if (!/pdf$/i.test(fl.name) && fl.type !== 'application/pdf') { toast('Izvēlies PDF failu'); return null; }
   const j = await saglabatDrive(cels, nosaukums, fl, 'application/pdf');
-  return j && { id: j.id, saite: j.webViewLink || '', nosaukums };
+  return j && { id: j.id, saite: j.webViewLink || '', nosaukums, mapeId: j.parents?.[0] || '' };
 }
-const driveSaite = (f, teksts = 'Drive') => f?.saite ? `<a class="link" href="${h(f.saite)}" target="_blank" rel="noopener noreferrer" style="font-size:.9rem">${teksts} ↗</a>` : '';
+/** Saite uz Drive mapi, kurā fails atrodas (ja mapes id vēl nav zināms, atver failu un mapes id noskaidro pēc klikšķa). */
+const driveMapesUrl = (id) => `https://drive.google.com/drive/folders/${encodeURIComponent(id)}`;
+const driveSaite = (f, teksts = 'Drive mape') => f?.mapeId ? `<a class="link" href="${h(driveMapesUrl(f.mapeId))}" target="_blank" rel="noopener noreferrer" style="font-size:.9rem">${teksts} ↗</a>`
+  : f?.saite ? `<a class="link" href="${h(f.saite)}" data-mape-fails="${h(f.id)}" target="_blank" rel="noopener noreferrer" style="font-size:.9rem">${teksts} ↗</a>` : '';
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest?.('[data-mape-fails]'); if (!a || !driveGatavs()) return;      // bez Drive pieslēguma atveras fails kā agrāk
+  e.preventDefault(); const logs = window.open('', '_blank'), id = a.dataset.mapeFails;
+  try {
+    const mapeId = (await drive.vecaki(id))[0]; if (!mapeId) throw new Error('nav mapes');
+    for (const f of [...dati.rekini.flatMap((r) => [r.pdfDrive, r.driveFails]), ...dati.autorligumi.map((l) => l.pdfDrive)]) if (f?.id === id) f.mapeId = mapeId;
+    saglabatDati();
+    if (logs) { logs.opener = null; logs.location = driveMapesUrl(mapeId); }
+  } catch { if (logs) { logs.opener = null; logs.location = a.href; } }
+});
 function laiksLv(iso) { if (!iso) return ''; const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${datumsLv(isoLokali(d))}`; }
 /** Statusa josla virs satura. */
 function raditDriveStatusu(notiek = sinh?.aiznemts?.()) {
@@ -382,7 +397,7 @@ function sdIeraksti() {
 }
 /** Ienākumi, no kuriem nodokļus jau samaksāja cits (izmaksātājs vai AKKA/LAA): žurnālā redzami, aprēķinos neiet. */
 const citiIeraksti = () => dati.darijumi.filter((d) => IETURETIE[d.kategorija] && d.virziens !== 'D')
-  .map((d) => ({ datums: d.datums, summa: d.summa, partneris: d.partneris, info: infoArAvotu(d), iemesls: IETURETIE[d.kategorija], pozicija: pozicijaDarijumam(d) }));
+  .map((d) => ({ datums: d.datums, summa: d.summa, partneris: d.partneris, info: infoArAvotu(d), iemesls: IETURETIE[d.kategorija], kategorija: d.kategorija, pozicija: pozicijaDarijumam(d) }));
 function termini(gads, c) {
   const [g, m] = [[gads, 4], [gads, 7], [gads, 10], [gads + 1, 1]][c - 1], mm = String(m).padStart(2, '0');
   return { iesniegt: `${g}-${mm}-17`, samaksat: `${g}-${mm}-23`, labotLidz: `${g}-${String(m + 1).padStart(2, '0')}-23` };
@@ -398,9 +413,39 @@ function gadaAprekins(gads) {
   const irDekl = g.vsaoiDeklareta !== undefined && g.vsaoiDeklareta !== '';
   const vsaoi = irDekl ? sk(g.vsaoiDeklareta) : r2(q.reduce((s, x, i) => s + (atz(i + 1) ? Number(atz(i + 1).zinots) || 0 : x.jaMaksa), 0));
   const vsaoiAvots = irDekl ? 'deklaracija' : irAtz ? 'atzimes' : 'aprekins';
+  // Tekošā (vēl neiesniegtā) gada IIN aplēsei: ja EDS dati nav ievadīti, pieņem iepriekšējā gada AIP iemaksas un pārnestos attaisnotos izdevumus.
+  const ieprG = dati.gadi?.[gads - 1], ieprIrDati = !!(ieprG && (ieprG.vidDekl || ieprG.dzivibasIemaksas || ieprG.attaisnotie));
+  const arPienemumiem = gads >= gadsNo(sodien()) && !g.vidDekl && ieprIrDati;
+  const pien = ieprPienemumi(g, arPienemumiem ? { g: ieprG, d: gadaAprekins(gads - 1).d } : null);
   const d = gadaDeklaracija({ d3Apliekamie: x.apliekamie, d1Apliekamie: sk(g.d1Apliekamie), d1Ieturetais: sk(g.d1Ieturetais), citiNodokli: sk(g.citiNodokli),
-    vsaoi, dzivibasIemaksas: sk(g.dzivibasIemaksas), attaisnotie: sk(g.attaisnotie) }, n);
-  return (kess['g' + gads] = { m, q, vsaoi, vsaoiAprekinata, vsaoiAvots, d3: x, d, irDati: ier.some((e) => gadsNo(e.datums) === gads) || irAtz });
+    vsaoi, dzivibasIemaksas: pien.dzivibasIemaksas, attaisnotie: pien.attaisnotie }, n);
+  return (kess['g' + gads] = { m, q, vsaoi, vsaoiAprekinata, vsaoiAvots, d3: x, d, pienemts: pien.pienemts, n, irDati: ier.some((e) => gadsNo(e.datums) === gads) || irAtz });
+}
+/** Lekcija ar autorlīgumu jāizvērtē (norma 0). Brīdinājuma HTML vai ''. */
+function izverteBaneris(gads) {
+  const ier = sdIeraksti(), iz = ier.filter((e) => gadsNo(e.datums) === gads && e.summa > 0 && DARBA_VEIDI[e.veids]?.jaIzverte);
+  const saraksts = (xs) => xs.map((e) => `${datumsLv(e.datums)} ${h(e.partneris)} ${naudaLv(e.summa)} €`).join('; ');
+  return (iz.length ? `<p class="banner"><b>Jāizvērtē.</b> ${h(BRIDINAJUMS_IZVERTE)}<br><span class="note">${saraksts(iz)}</span></p>` : '');
+}
+/** Piezīme, ja IIN aplēsē izmantoti iepriekšējā gada pieņēmumi. */
+function pienemumuPiezime(a, gads) {
+  const p = a.pienemts; if (!p || (!p.dzivibas && !p.attaisnotie)) return '';
+  const dalas = [p.dzivibas ? `pensiju fondu/dzīvības apdrošināšanas iemaksas ${naudaLv(a.d.r9)} € (D09)` : '', p.attaisnotie ? `pārnestie attaisnotie izdevumi, no kuriem izmantoti ${naudaLv(a.d.r8)} € (D08)` : ''].filter(Boolean);
+  return `<p class="note"><span class="tag">pieņemts kā ${gads - 1}. gadā</span> IIN aplēsē ņemti vērā: ${dalas.join('; ')}. Faktiskos skaitļus ievadi sadaļā „Gada deklarācija”.</p>`;
+}
+/** Decembrī: cik vēl var atskaitīt no IIN ar iemaksām pensiju fondos/dzīvības apdrošināšanā līdz 31.12. */
+function decembraPadoms(a, gads) {
+  if (gads !== gadsNo(sodien()) || new Date().getMonth() !== 11 || !a.n) return '';
+  const r = aipRezerve(a.d, a.n); if (r.velVar < 1 || a.d.r1 <= 0) return '';
+  return `<p class="note"><span class="tag warn">līdz 31.12.</span> Iemaksas pensiju fondos vai dzīvības apdrošināšanā līdz gada beigām samazina IIN par ${String(r.likme).replace('.', ',')} %. Šogad vēl var izmantot ${naudaLv(r.velVar)} € (ietaupījums ap ${naudaLv(r.ietaupijums)} €; aplēse pēc līdz šim saņemtajiem ienākumiem).</p>`;
+}
+/** Visi gada ienākumi: saimnieciskā darbība (D3) + ienākumi, kur nodokli samaksāja izmaksātājs + AKKA/LAA. */
+function gadaIenakumi(gads) {
+  const sd = r2(sdIeraksti().filter((e) => gadsNo(e.datums) === gads).reduce((t, e) => t + e.summa, 0));
+  const citi = citiIeraksti().filter((e) => gadsNo(e.datums) === gads);
+  const sum = (k) => r2(citi.filter((e) => e.kategorija === k).reduce((t, e) => t + e.summa, 0));
+  const izm = sum('nodokli-samaksaja-izmaksatajs'), akka = sum('akka');
+  return { gads, sd, izm, akka, kopa: r2(sd + izm + akka), irDati: sd + izm + akka > 0 };
 }
 /** Par kuru nodokļu gadu ir maksājums VID. Lietotāja izvēle ir noteicošā; citādi minējums pēc datuma un summas. */
 function nodokluGads(d) {
@@ -432,7 +477,7 @@ function nodokluAtlikums(gads) {
 function vidSalidzinajums(gads) {
   const v = dati.gadi[gads]?.vidDekl; if (!v) return null;
   const { n } = gadaNoteikumi(gads), a = gadaAprekins(gads);
-  return { ...salidzinat(v, a.d3, n, a.vsaoiAprekinata), id: v.id, iesniegts: v.iesniegts, sagatavotajs: v.sagatavotajs };
+  return { ...salidzinat(v, a.d3, n, a.vsaoiAprekinata, a.vsaoiAvots === 'deklaracija' ? a.vsaoi : undefined), id: v.id, iesniegts: v.iesniegts, sagatavotajs: v.sagatavotajs };
 }
 function lejupieladetParskatu(gads) {
   const { n, provizoriski } = gadaNoteikumi(gads), g = dati.gadi[gads] || {}, a = gadaAprekins(gads);
@@ -556,13 +601,13 @@ function skatsParskats(v) {
     </tbody></table></div>`;
   const atzRinda = (kods, nos, termins, aprek, saite) => {
     const at = dati.samaksas?.[kods], sam = samaksatsAtzimei(at), mainits = at && Math.abs((Number(at.zinots) || 0) - aprek) > 0.005;
-    const stat = at ? `<span class="tag ok">${aprek < 0 ? 'iesniegts' : 'samaksāts'}</span> ${sam ? `${naudaLv(Math.abs(sam))} € ${(at.maksajumi || []).map((m) => datumsLv(m.datums)).join(', ')}` : ''}${mainits ? ' <span class="tag warn">aprēķins mainījies</span>' : ''}`
+    const stat = at ? `<span class="tag ok">${aprek < 0 ? 'iesniegts' : 'samaksāts'}</span> ${sam ? `${naudaLv(Math.abs(sam))} € ${(at.maksajumi || []).map((m) => datumsLv(m.datums)).join(', ')}` : ''}${mainits ? ' <span class="tag warn">aprēķins mainījies</span>' : ''}${at.labots ? ' <span class="tag">labots ar VID iesniegumu</span>' : ''}`
       : `<span class="tag ${termins < sod_ && Math.abs(aprek) > 0.005 ? 'warn' : ''}">${termins < sod_ && Math.abs(aprek) > 0.005 ? 'nav atzīmēts' : 'gaida'}</span>`;
     return `<tr><td>${nos}</td><td>${datumsLv(termins)}</td><td class="n">${aprek < 0 ? `atmaksa ${naudaLv(-aprek)}` : naudaLv(aprek)}</td><td>${stat} <button class="link" ${saite}>${at ? 'atvērt' : 'atzīmēt'}</button></td></tr>`;
   };
   const sal = x.atz.length ? salidzinatSamaksas(x.atz, x.bankas) : null;
   const STAT = { sakrit: '<span class="tag ok">✓ atrasts izrakstā</span>', 'nav-izraksta': '<span class="tag">nav izrakstā</span>', 'nav-atzimets': '<span class="tag warn">nav atzīmēts</span>' };
-  v.innerHTML = `<h2>Pārskats</h2>${atgadinajums}<div class="row" style="margin-bottom:14px">${gaduIzvele('pg', gads)}</div>${provBaneris(gads)}
+  v.innerHTML = `<h2>Pārskats</h2>${atgadinajums}<div class="row" style="margin-bottom:14px">${gaduIzvele('pg', gads)}</div>${provBaneris(gads)}${izverteBaneris(gads)}
   <div class="grid2">
     <div class="panel"><p class="note" style="margin:0">${tagad ? `Par ${gads}. gadu nodokļiem jāpietur` : `Atlikums ar VID par ${gads}. gadu`}</p>
       <div class="big"><span class="hl">${x.norekinats ? 'norēķināts' : `${naudaLv(Math.abs(x.atlikums))} €`}</span></div>
@@ -572,10 +617,19 @@ function skatsParskats(v) {
       ${x.norekinats && a.d.r25 > 0 ? `<p class="note">Pēc deklarācijas pienākas IIN atmaksa ${naudaLv(a.d.r25)} €. Ja tā vēl nav saņemta, tā nāks papildus.</p>` : ''}
       ${!x.norekinats && !x.pecAtzimem && x.atlikums > 0.5 && !tagad ? `<p class="note"><span class="tag warn">pārbaudi</span> Bankas izrakstos nav atrasti maksājumi par ${naudaLv(x.atlikums)} €. Tas vēl nenozīmē parādu: VID var būt ieskaitījis pārmaksu, vai maksāts no konta, kura izraksts nav ielādēts. Atver EDS → Vienotais nodokļu konts. Ja „Nodokļu parāds” ir 0,00, <button class="link" data-norek="${gads}">atzīmē, ka ar VID viss norēķināts</button>.</p>` : ''}
       ${!x.norekinats && x.pecAtzimem && x.atlikums > 0.5 && !tagad ? `<p class="note"><span class="tag warn">pārbaudi</span> Pēc tavām atzīmēm par šo gadu vēl nav samaksāti ${naudaLv(x.atlikums)} €. Ja EDS vienotajā nodokļu kontā „Nodokļu parāds” ir 0,00, <button class="link" data-norek="${gads}">atzīmē, ka viss norēķināts</button>.</p>` : ''}
+      ${pienemumuPiezime(a, gads)}${decembraPadoms(a, gads)}
       ${irEds ? '' : `<p class="note">IIN ir aplēse${tagad ? ' pēc līdz šim saņemtajiem ienākumiem' : ''}: precīzāka, ja sadaļā „Gada deklarācija” ielādē VID deklarācijas XML.</p>`}
       ${tagad && iepr && !iepr.norekinats && iepr.atlikums > 0.5 ? `<p class="note"><span class="tag warn">uzmanību</span> Par ${gads - 1}. gadu pēc rīka datiem nav samaksāti ${naudaLv(iepr.atlikums)} €. <button class="link" data-iepr>Apskatīt ${gads - 1}. gadu</button></p>` : ''}</div>
     <div class="panel"><h3 style="margin-top:0">Tuvākie termiņi</h3>${nakamie.map((t) => `<p style="margin:6px 0"><b>${datumsLv(t.d)}</b> ${h(t.t)}${t.s ? ` · ${naudaLv(t.s)} €` : ''}</p>`).join('') || '<p class="note">Šim gadam termiņu vairs nav.</p>'}</div>
   </div>
+  <h3>Visi ${gads}. gada ienākumi</h3>
+  ${(() => { const kol = [gads, gads - 1, gads - 2].map(gadaIenakumi).filter((k, i) => i === 0 || k.irDati), c = (f) => kol.map((k) => `<td class="n">${naudaLv(f(k))} €</td>`).join('');
+    return `<div class="tbl"><table><thead><tr><th></th>${kol.map((k) => `<th class="n">${k.gads}</th>`).join('')}</tr></thead><tbody>
+    <tr><td>Saimnieciskās darbības ieņēmumi (D3)</td>${c((k) => k.sd)}</tr>
+    <tr><td>Nodokļus samaksāja izmaksātājs</td>${c((k) => k.izm)}</tr>
+    <tr><td>AKKA/LAA (D1)</td>${c((k) => k.akka)}</tr>
+    <tr><td><b>Visi ienākumi kopā</b></td>${kol.map((k) => `<td class="n"><b>${naudaLv(k.kopa)} €</b></td>`).join('')}</tr></tbody></table></div>`; })()}
+  <p class="note">Ienākumi pēc naudas saņemšanas datuma. Ienākumi, kuros nodokli ieturēja izmaksātājs, un AKKA/LAA netiek iekļauti D3 un ceturkšņa ziņojumos, bet šeit tie redzami, lai pārskats būtu pilns.</p>
   <h3>Nodokļu maksājumi par ${gads}. gadu</h3>
   <div class="tbl"><table><thead><tr><th></th><th>Termiņš</th><th class="n">Aprēķināts, €</th><th>Statuss</th></tr></thead><tbody>
     ${[1, 2, 3, 4].map((c) => atzRinda(ceturksnaAtslega(gads, c), `${c}. ceturkšņa VSAOI`, termini(gads, c).samaksat, a.q[c - 1].jaMaksa, `data-uzcet="${c}"`)).join('')}
@@ -592,7 +646,9 @@ function skatsParskats(v) {
   ${atlikt.length ? `<div class="tbl"><table><thead><tr><th>Datums</th><th>Maksātājs</th><th class="n">Summa</th><th class="n">Atlikt nodokļiem</th></tr></thead><tbody>
     ${atlikt.map((e) => `<tr><td>${datumsLv(e.datums)}</td><td class="wrap">${h(e.partneris)}</td><td class="n">${naudaLv(e.summa)}</td><td class="n">${naudaLv(e.atlikt)}</td></tr>`).join('')}</tbody></table></div>`
     : '<p class="note">Šajā gadā nav apstiprinātu ienākumu. Ielādē bankas izrakstu sadaļā „Banka”.</p>'}
-  <p class="note">Neapmaksāti rēķini: ${neapm.length}. Nākamais rēķina numurs: ${dati.profils.nakamaisNr}.</p>`;
+  <p class="note">Neapmaksāti rēķini: ${neapm.length}. Nākamais rēķina numurs: ${dati.profils.nakamaisNr}.</p>
+  ${(() => { const tr = numuruIztrukumi([...dati.rekini.filter((r) => gadsNo(r.datums) === gads).map((r) => r.nr), ...(dati.dzestieRekini || []).filter((r) => !r.numursAtbrivots && gadsNo(r.datums || '0000') === gads).map((r) => r.nr)]);
+    return tr.length ? `<p class="note"><span class="tag warn">numuri</span> ${gads}. gada rēķinu numuros trūkst: ${tr.join(', ')}. Ja kāds rēķins izrakstīts citādi un samaksāts citā kontā, pievieno šo ienākumu ar roku sadaļā „Banka”.</p>` : ''; })()}`;
   $('#pg').onchange = (e) => { parskGads = Number(e.target.value); radit(); };
   $$('[data-uzcet]').forEach((b) => b.onclick = () => { izvGads = gads; izvCet = Number(b.dataset.uzcet); location.hash = '#ceturksnis'; });
   $$('[data-uzdekl]').forEach((b) => b.onclick = () => { deklGads = gads; location.hash = '#deklaracija'; });
@@ -611,7 +667,7 @@ const rekinaRinda = (r) => { const p = pasutitajs(r.pasutitajsId), st = rekinaSt
     const nosutits = r.nosutits ? `<div class="note" style="font-size:.78rem">nosūtīts ${datumsLv(r.nosutits)}${eadrese ? ` caur e-adresi <button class="link" data-eadrese-atcelt="${r.id}" style="font-size:.78rem">atcelt</button>` : ''}</div>` : '';
     return `<tr><td>${h(rekinaNumursTeksts(r.nr, p.veidne))}</td><td>${datumsLv(r.datums)}</td><td class="wrap">${h(p.nosaukums)}${p.budzetaIestade ? ' <span class="tag">budžeta iestāde</span>' : ''}</td>
     <td class="n">${naudaLv(st.kopa)}</td><td>${tags}${nosutits}</td>
-    <td class="act"><div class="row"><button class="link" data-sutit="${r.id}" style="color:var(--ink);font-weight:600">✉ Sūtīt</button>${p.veidne === 'hanzas' ? `<button class="link" data-hanzas="${r.id}">Excel</button>` : `<button class="link" data-pdf="${r.id}">PDF</button><button class="link" data-xml="${r.id}">XML</button>`}${p.budzetaIestade && !r.nosutits ? `<button class="link" data-eadrese="${r.id}" title="Atzīmē, ka e-rēķins nosūtīts no latvija.gov.lv e-adreses">Nosūtīts caur e-adresi</button>` : ''}${driveSaite(r.pdfDrive, 'PDF Drive')}${driveSaite(r.driveFails, p.veidne === 'hanzas' ? 'Excel Drive' : 'XML Drive')}<button class="link" data-labot="${r.id}">Labot</button>${st.samaksats === 0 && !r.samaksatsCitur ? `<button class="link" data-dzest="${r.id}">Dzēst</button>` : ''}</div></td></tr>`; };
+    <td class="act"><div class="row"><button class="link" data-sutit="${r.id}" style="color:var(--ink);font-weight:600">✉ Sūtīt</button>${p.veidne === 'hanzas' ? `<button class="lejupl" data-hanzas="${r.id}" title="Lejupielādēt Excel rēķinu">↓ Excel</button>` : `<button class="lejupl" data-pdf="${r.id}" title="Lejupielādēt PDF">↓ PDF</button><button class="lejupl" data-xml="${r.id}" title="Lejupielādēt e-rēķinu XML">↓ XML</button>`}${p.budzetaIestade && !r.nosutits ? `<button class="link" data-eadrese="${r.id}" title="Atzīmē, ka e-rēķins nosūtīts no latvija.gov.lv e-adreses">Nosūtīts caur e-adresi</button>` : ''}${driveSaite(r.pdfDrive || r.driveFails)}<button class="link" data-labot="${r.id}">Labot</button>${st.samaksats === 0 && !r.samaksatsCitur ? `<button class="link" data-dzest="${r.id}">Dzēst</button>` : ''}</div></td></tr>`; };
 const dzestaRinda = (x) => `<tr class="dzests"><td>${h(rekinaNumursTeksts(x.nr, pasutitajs(x.pasutitajsId).veidne))}</td><td>${datumsLv(x.datums)}</td><td class="wrap">${h(pasutitajs(x.pasutitajsId).nosaukums)}</td><td class="n"></td><td colspan="2"><span class="tag">dzēsts ${datumsLv(x.dzests)}</span></td></tr>`;
 /** Dzēstie rēķini, kuru numurs palika neizmantots (robs numerācijā). */
 const redzamieDzestie = () => (dati.dzestieRekini || []).filter((x) => !x.numursAtbrivots && !dati.rekini.some((r) => r.id === x.id || (Number(r.nr) === Number(x.nr) && r.datums.slice(0, 4) === String(x.datums).slice(0, 4))));
@@ -682,12 +738,13 @@ function rekinaRedaktors() {
   ${labo ? '<p class="note">Ja rēķins jau ir nosūtīts pasūtītājam, pēc labošanas nosūti viņam arī jauno versiju.</p>' : ''}
   <div class="grid">${pasutitajaIzvele('pas', f.pasutitajsId)}
     <label>Datums${datumaLauks('datums', d, { obligats: true })}</label>
-    <label>Apmaksas termiņš<span class="note" id="terminsTeksts" style="padding:9px 0">${datumsTeksts(pieskaititDienas(d, TERMINA_DIENAS))} (${TERMINA_DIENAS} dienas)</span></label>
+    <label>Apmaksas termiņš${datumaLauks('termins', f.termins || pieskaititDienas(d, TERMINA_DIENAS), { obligats: true })}<span class="note" id="terminsTeksts"></span></label>
     <label>Valoda<select name="valoda"><option value="lv">Latviešu</option><option value="en" ${f.valoda === 'en' ? 'selected' : ''}>Angļu</option></select></label>
     <label>Līguma nr. (ja ir)<input name="ligumaNr" value="${h(f.ligumaNr || '')}"></label>
     <label>Periods no (Hanzas Perons: obligāti)${datumaLauks('no', f.periods?.no || '')}</label><label>Periods līdz${datumaLauks('lidz', f.periods?.lidz || '')}</label>
     ${veidaIzvele('veids', f.veids)}
   </div>
+  <p class="banner" id="veidaBr" hidden></p>
   <h3>Pozīcijas</h3><div id="poz">${f.pozicijas.map((p, i) => `<div class="poz">
     <label>Nosaukums<textarea name="pn${i}" rows="2" required>${h(p.nosaukums)}</textarea></label><label>Daudzums<input name="pd${i}" inputmode="decimal" value="${h(p.daudzums)}"></label>
     <label>Cena, €<input name="pc${i}" inputmode="decimal" value="${h(p.cena)}"></label><button type="button" class="link" data-dzest-poz="${i}" ${f.pozicijas.length < 2 ? 'disabled' : ''}>Dzēst</button></div>`).join('')}</div>
@@ -699,9 +756,23 @@ function piesaistitRedaktoru() {
   const form = $('#rf'); piesaistitPasutitajaIzveli(form);
   const pozicijas = () => rekinaForma.pozicijas.map((_, i) => ({ nosaukums: form[`pn${i}`].value.trim(), daudzums: sk(form[`pd${i}`].value) || 1, cena: sk(form[`pc${i}`].value) }));
   // Saglabā formā jau ievadīto, lai pārzīmēšana neko neizdzēš
-  form.datums.addEventListener('change', () => { if (form.datums.value) $('#terminsTeksts').textContent = `${datumsTeksts(pieskaititDienas(form.datums.value, TERMINA_DIENAS))} (${TERMINA_DIENAS} dienas)`; });
+  // Apmaksas termiņš pēc noklusējuma = datums + 14 dienas un mainās līdzi datumam, kamēr lietotājs to nav mainījis ar roku.
+  let vecaisDatums = form.datums.value;
+  const terminaPiezime = () => { const d = form.datums.value, t = form.termins.value; if (!d || !t) { $('#terminsTeksts').textContent = ''; return; }
+    const dienas = Math.round((new Date(t + 'T12:00:00') - new Date(d + 'T12:00:00')) / 864e5);
+    $('#terminsTeksts').textContent = dienas === TERMINA_DIENAS ? `${TERMINA_DIENAS} dienas (noklusējums)` : dienas < 0 ? 'termiņš ir pirms rēķina datuma!' : `${dienas} dienas`; };
+  form.datums.addEventListener('change', () => {
+    if (!form.datums.value) return;
+    const bijaNoklusets = !form.termins.value || (vecaisDatums && form.termins.value === pieskaititDienas(vecaisDatums, TERMINA_DIENAS));
+    if (bijaNoklusets) { form.termins.value = pieskaititDienas(form.datums.value, TERMINA_DIENAS); const txt = $('.dtxt', form.termins.parentElement); if (txt) txt.value = datumsTeksts(form.termins.value); }
+    vecaisDatums = form.datums.value; terminaPiezime();
+  });
+  form.termins.addEventListener('change', terminaPiezime); terminaPiezime();
+  const veidaBr = () => { const k = form.veids.value, t = DARBA_VEIDI[k]?.jaIzverte ? BRIDINAJUMS_IZVERTE : '';
+    $('#veidaBr').hidden = !t; $('#veidaBr').textContent = t; };
+  form.veids.addEventListener('change', veidaBr); veidaBr();
   const paturet = () => Object.assign(rekinaForma, { pasutitajsId: form.pas.value, datums: form.datums.value, valoda: form.valoda.value, ligumaNr: form.ligumaNr.value,
-    periods: { no: form.no.value, lidz: form.lidz.value }, veids: form.veids.value, pozicijas: pozicijas(),
+    periods: { no: form.no.value, lidz: form.lidz.value }, veids: form.veids.value, termins: form.termins.value, pozicijas: pozicijas(),
     jaunsPas: Object.fromEntries($$('[data-p]', form).map((el) => [el.dataset.p, el.type === 'checkbox' ? el.checked : el.value])) });
   if (rekinaForma.jaunsPas) for (const el of $$('[data-p]', form)) { const x = rekinaForma.jaunsPas[el.dataset.p]; if (x !== undefined) el.type === 'checkbox' ? (el.checked = x) : (el.value = x); }
   $('#atcelt').onclick = () => { rekinaForma = null; radit(); };
@@ -719,7 +790,8 @@ function piesaistitRedaktoru() {
     if (pasutitajs(pasId).veidne === 'hanzas' && dati.hanzasBlanka?.pozicijuRindas && poz.length > dati.hanzasBlanka.pozicijuRindas) {
       toast(`Hanzas Perons rēķina paraugā ir vieta ${dati.hanzasBlanka.pozicijuRindas} pozīcijai. Apvieno pozīcijas vienā.`); return; }
     if (!form.datums.value) { toast('Ievadi rēķina datumu formā dd.mm.gggg'); return; }
-    const lauki = { datums: form.datums.value, termins: pieskaititDienas(form.datums.value, TERMINA_DIENAS), pasutitajsId: pasId, valoda: form.valoda.value, ligumaNr: form.ligumaNr.value.trim(),
+    if (form.termins.value && form.termins.value < form.datums.value) { toast('Apmaksas termiņš nevar būt pirms rēķina datuma'); return; }
+    const lauki = { datums: form.datums.value, termins: form.termins.value || pieskaititDienas(form.datums.value, TERMINA_DIENAS), pasutitajsId: pasId, valoda: form.valoda.value, ligumaNr: form.ligumaNr.value.trim(),
       periods: form.no.value && form.lidz.value ? { no: form.no.value, lidz: form.lidz.value } : null, veids: form.veids.value, pozicijas: poz };
     const p = pasutitajs(pasId);
     if (rekinaForma.labo) { Object.assign(dati.rekini.find((r) => r.id === rekinaForma.labo), lauki, { driveGaida: true }); rekinaForma = null; saglabatUnRadit('Izmaiņas saglabātas'); return; }
@@ -857,7 +929,7 @@ function skatsLigumi(v) {
     <p class="row"><button class="primary" type="submit">Saglabāt līgumu</button></p></form>
   <div class="tbl" style="margin-top:16px"><table><thead><tr><th>Līgums</th><th>Projekts</th><th>Pasūtītājs</th><th>Datums</th><th class="n">Summa</th><th class="n">Saņemts</th><th>Veids</th><th></th></tr></thead><tbody>
   ${dati.autorligumi.map((a) => { const sam = samaksatsLigumam(a); return `<tr><td>${h(a.nr)}</td><td><input data-lproj="${a.id}" value="${h(a.projekts || '')}" placeholder="—" aria-label="Projekts" style="min-width:160px;min-height:34px;padding:4px 8px"></td><td class="wrap">${h(pasutitajs(a.pasutitajsId).nosaukums)}</td><td>${datumsLv(a.datums)}</td><td class="n">${naudaLv(a.summa)}</td><td class="n">${naudaLv(sam)}</td>
-    <td>${h(DARBA_VEIDI[a.veids]?.nosaukums)}${a.izmaksatajsIetur ? ' <span class="tag">nodokļus ietur izmaksātājs</span>' : ''}</td><td><div class="row">${a.pdfDrive ? driveSaite(a.pdfDrive, 'PDF Drive') : `<label class="link" style="cursor:pointer;font-size:.9rem;color:var(--muted)" title="Saglabā parakstīto līgumu Google Drive mapē Līgumi">+ PDF Drive<input type="file" accept="application/pdf,.pdf" data-lpdf="${a.id}" hidden></label>`}${sam === 0 ? `<button class="link" data-dzl="${a.id}">Dzēst</button>` : ''}</div></td></tr>`; }).join('') || '<tr><td colspan="8" class="note">Līgumu vēl nav.</td></tr>'}
+    <td>${h(DARBA_VEIDI[a.veids]?.nosaukums)}${a.izmaksatajsIetur ? ' <span class="tag">nodokļus ietur izmaksātājs</span>' : ''}</td><td><div class="row">${a.pdfDrive ? driveSaite(a.pdfDrive) : `<label class="link" style="cursor:pointer;font-size:.9rem;color:var(--muted)" title="Saglabā parakstīto līgumu Google Drive mapē Līgumi">+ PDF Drive<input type="file" accept="application/pdf,.pdf" data-lpdf="${a.id}" hidden></label>`}${sam === 0 ? `<button class="link" data-dzl="${a.id}">Dzēst</button>` : ''}</div></td></tr>`; }).join('') || '<tr><td colspan="8" class="note">Līgumu vēl nav.</td></tr>'}
   </tbody></table></div>`;
   const f = $('#lf'); piesaistitPasutitajaIzveli(f);
   f.onsubmit = (e) => {
@@ -892,9 +964,52 @@ function skatsZurnals(v) {
   <tr class="atstarpe"><td colspan="${kol}"></td></tr>${kopRinda(`${zurnGads}. gadā kopā`, z.kopa)}
   </tbody></table></div>
   ${irCiti ? '<p class="note">Kolonnā „Nodokļi jau samaksāti” ir ienākumi, no kuriem nodokļus jau samaksāja izmaksātājs vai AKKA/LAA. Tie redzami pilnībai, bet neietilpst ceturkšņa ziņojumos, D3 un summā „jāpietur”. Gada deklarācijā tie ir D1 lapā, ko EDS aizpilda pats.</p>' : ''}`
-  : `<p class="note">${zurnGads}. gadā vēl nav apstiprinātu saimnieciskās darbības ieņēmumu. Ielādē bankas izrakstu sadaļā „Banka”.</p>`}`;
+  : `<p class="note">${zurnGads}. gadā vēl nav apstiprinātu saimnieciskās darbības ieņēmumu. Ielādē bankas izrakstu sadaļā „Banka”.</p>`}
+  ${vecaZurnalaPanelis()}`;
+  piesaistitVecoZurnalu();
   $('#zg').onchange = (e) => { zurnGads = Number(e.target.value); radit(); };
   $('#zParskats').onclick = () => lejupieladetParskatu(zurnGads);
+}
+
+// ---------- Salīdzināšana ar veco žurnālu (tikai atmiņā, netiek saglabāta) ----------
+let vecaisZurnals = null;
+function vecaZurnalaPanelis() {
+  const ievade = `<label class="check" style="cursor:pointer;display:inline-flex"><span class="tag" style="padding:6px 12px">${vecaisZurnals ? 'Ielādēt citu failu…' : 'Ielādēt veco žurnālu (.xlsx)…'}</span><input type="file" id="vzFails" accept=".xlsx" hidden></label>`;
+  let html = `<h3>Salīdzināt ar veco žurnālu</h3><div class="panel"><p style="margin-top:0">Ielādē savu veco ieņēmumu žurnālu (Excel, lapa pa mēnešiem, kolonnas „Apraksts”, „Datums”, „Dokumenta nr.”, „Darījuma partneris”, „Saņemts”, „Piebildes”). Rīks parādīs ienākumus, kas žurnālā ir, bet rīkā nav (piemēram, maksājums ienāca kontā, kura izraksts nav ielādēts), un otrādi. Fails tiek nolasīts tikai šajā pārlūkā un netiek saglabāts.</p>${ievade}`;
+  if (!vecaisZurnals) return html + '</div>';
+  const x = salidzinatZurnalu(vecaisZurnals.ieraksti, [...sdIeraksti(), ...citiIeraksti()]);
+  const gadi = [...new Set(vecaisZurnals.ieraksti.map((e) => gadsNo(e.datums)))].sort();
+  html += `<p><b>${h(vecaisZurnals.nosaukums)}</b>: ${vecaisZurnals.ieraksti.length} ienākumi (${vecaisZurnals.lapuSkaits} lapas), gadi ${gadi.join(', ')}. Sakrīt ar rīku: ${x.sakrit}. Salīdzina pēc summas un datuma (līdz 10 dienām starpība).</p>`;
+  html += x.tikaiZurnala.length ? `<h3 style="margin-top:6px">Žurnālā ir, rīkā nav (${x.tikaiZurnala.length})</h3><div class="tbl"><table><thead><tr><th>Datums</th><th>Partneris</th><th>Dok. nr.</th><th>Apraksts</th><th class="n">Summa</th><th></th></tr></thead><tbody>
+    ${x.tikaiZurnala.map((e) => `<tr><td>${datumsLv(e.datums)}</td><td class="wrap">${h(e.partneris)}</td><td>${h(e.nr)}</td><td class="wrap">${h(e.apraksts)}${e.piebildes ? `<br><span class="note">${h(e.piebildes)}</span>` : ''}</td><td class="n">${naudaLv(e.summa)}</td>
+      <td><div class="row"><select data-vzv="${vecaisZurnals.ieraksti.indexOf(e)}" title="Darba veids">${veidaOpcijas('90.13')}</select><button data-vzp="${vecaisZurnals.ieraksti.indexOf(e)}">Pievienot kā ienākumu</button></div></td></tr>`).join('')}</tbody></table></div>
+    <p class="note">„Pievienot” izveido ienākumu ar roku (datums un summa no žurnāla). Ja tas ir maksājums, kas jau ir rīkā ar citu datumu vai summu, nepievieno to atkārtoti: tad labo esošo ierakstu sadaļā „Banka”.</p>` : '<p><span class="tag ok">✓</span> Visi žurnāla ienākumi ir arī rīkā.</p>';
+  html += x.tikaiRika.length ? `<h3>Rīkā ir, žurnālā nav (${x.tikaiRika.length})</h3><div class="tbl"><table><thead><tr><th>Datums</th><th>Maksātājs</th><th class="n">Summa</th><th></th></tr></thead><tbody>
+    ${x.tikaiRika.map((e) => `<tr><td>${datumsLv(e.datums)}</td><td class="wrap">${h(e.partneris)}</td><td class="n">${naudaLv(e.summa)}</td><td>${e.iemesls ? `<span class="tag">${h(e.iemesls)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>
+    <p class="note">Ienākumi, no kuriem nodokļus samaksāja izmaksātājs, un AKKA/LAA vecajā žurnālā parasti nebija. Pārējie ieraksti var būt jauni vai ar citu summu, nekā žurnālā.</p>` : '';
+  const iztr = gadi.map((g) => {
+    const nr = [...vecaisZurnals.ieraksti.filter((e) => gadsNo(e.datums) === g).map((e) => numursNoTeksta(e.nr)).filter((q) => q !== null), ...dati.rekini.filter((r) => gadsNo(r.datums) === g).map((r) => r.nr), ...(dati.dzestieRekini || []).filter((r) => !r.numursAtbrivots && gadsNo(r.datums || '0000') === g).map((r) => r.nr)];
+    return { g, tr: numuruIztrukumi(nr) };
+  }).filter((q) => q.tr.length);
+  if (iztr.length) html += `<h3>Rēķinu numuru iztrūkumi</h3>${iztr.map((q) => `<p><b>${q.g}.</b> žurnālā un rīkā nav numuru: ${q.tr.join(', ')}. Vai šie rēķini ir samaksāti citā kontā, vai arī numurs nav izmantots?</p>`).join('')}`;
+  return html + '</div>';
+}
+function piesaistitVecoZurnalu() {
+  const f = $('#vzFails'); if (!f) return;
+  f.onchange = async (e) => {
+    const fails = e.target.files[0]; e.target.value = ''; if (!fails) return;
+    try {
+      const r = ierakstiNoLapam(await nolasitLapas(new Uint8Array(await fails.arrayBuffer())));
+      if (!r.ieraksti.length) { toast('Failā nav atrasta galvene (Apraksts, Datums, Saņemts) vai ienākumu rindu'); return; }
+      vecaisZurnals = { nosaukums: fails.name, ...r }; radit();
+    } catch (err) { toast(err.message || 'Neizdevās nolasīt failu'); }
+  };
+  $$('[data-vzp]').forEach((b) => b.onclick = () => {
+    const i = Number(b.dataset.vzp), e = vecaisZurnals?.ieraksti[i]; if (!e) return;
+    const veids = $(`[data-vzv="${i}"]`)?.value || '90.13';
+    dati.darijumi.push({ arhivaKods: 'roku-' + uid(), datums: e.datums, partneris: e.partneris, info: ['No vecā žurnāla', e.nr ? `dok. nr. ${e.nr}` : '', e.apraksts].filter(Boolean).join(', '), summa: e.summa, valuta: 'EUR', virziens: 'K', kategorija: 'sd', arRoku: true, avots: 'cits', veids });
+    saglabatUnRadit('Ienākums pievienots');
+  });
 }
 
 // ---------- Banka ----------
@@ -1139,7 +1254,8 @@ function skatsBanka(v) {
 
 // ---------- Atzīme „Iesniegts un samaksāts” ----------
 /** Ceturkšņa ziņojumam vai gada deklarācijai. aprek: aprēķinātā summa (< 0: IIN atmaksa). */
-function samaksasPanelis(kods, aprek, { kadMaksa, kadBez, labotLidz } = {}) {
+function samaksasPanelis(kods, aprek, opc = {}) {
+  const { kadMaksa, kadBez, labotLidz } = opc;
   const at = dati.samaksas?.[kods], bezMaksas = aprek <= 0.005;
   const summaLauks = (v, nos = 'Samaksāts, €') => `<label>${nos}<input id="atzSumma" inputmode="decimal" value="${eds(v)}" style="width:120px"></label>`;
   const datLauks = `<label>Datums${datumaLauks('atzDat', sodien())}</label>`;
@@ -1149,13 +1265,14 @@ function samaksasPanelis(kods, aprek, { kadMaksa, kadBez, labotLidz } = {}) {
   const zin = Number(at.zinots) || 0, sam = samaksatsAtzimei(at), starp = r2(aprek - zin), maks = at.maksajumi || [];
   const sumT = (x) => x < 0 ? `atmaksa ${naudaLv(-x)} €` : `${naudaLv(x)} €`;
   const vest = maks.map((m) => `${m.summa < 0 ? 'atmaksa saņemta' : 'samaksāts'} ${naudaLv(Math.abs(m.summa))} € ${datumsLv(m.datums)}`).join('; ');
-  let html = `<div class="panel" id="atzP"><p style="margin-top:0"><span class="tag ok">${zin > 0.005 ? 'iesniegts un samaksāts' : 'iesniegts'}</span> Iesniegtajā: ${sumT(zin)}${vest ? ` · ${vest}` : ''} <button class="link" id="atzAtcelt">atcelt atzīmi</button></p>`;
+  let html = `<div class="panel" id="atzP"><p style="margin-top:0"><span class="tag ok">${zin > 0.005 ? 'iesniegts un samaksāts' : 'iesniegts'}</span>${at.labots ? ` <span class="tag">labots ar VID iesniegumu ${datumsLv(at.labots.datums)}</span>` : ''} Iesniegtajā: ${sumT(zin)}${vest ? ` · ${vest}` : ''} <button class="link" id="atzAtcelt">atcelt atzīmi</button></p>`;
   if (Math.abs(starp) > 0.005) {
     html += `<p><span class="tag warn">aprēķins mainījies</span> Tagad rīks aprēķina ${sumT(aprek)}, iesniegtajā bija ${sumT(zin)}. ${starp > 0
       ? `Iesniegtais jālabo EDS${labotLidz ? ` (bez soda līdz ${datumsLv(labotLidz)})` : ''}${aprek > 0.005 ? ` un jāpiemaksā ${naudaLv(Math.min(starp, aprek - Math.max(0, sam)))} €` : ''}.`
       : `Ja labosi iesniegto EDS, ${aprek < 0 ? `atmaksa palielināsies par ${naudaLv(-starp)} €` : `pārmaksa ${naudaLv(-starp)} € paliks vienotajā nodokļu kontā`}.`}</p>`;
-    const piem = r2(aprek - Math.max(0, sam));
-    html += `<div class="row" style="align-items:flex-end">${piem > 0.005 ? summaLauks(piem, 'Piemaksāts, €') : ''}${datLauks}<button id="atzLabots">${piem > 0.005 ? 'Labots un piemaksāts' : 'Labots EDS'}</button></div>`;
+    const piem = r2(aprek - Math.max(0, sam)), pecTermina = opc.cet && labotLidz && sodien() > labotLidz;
+    if (pecTermina) html += `<p class="note">Ziņojuma labošanas termiņš (${datumsLv(labotLidz)}) ir beidzies. Ja ziņojumu vairs nevar labot EDS ziņojuma formā, labo ar iesniegumu EDS sadaļā „Sarakste ar VID” (kļūdas būtība, pareizais aprēķins, izraksts, rēķins, līgums, precizētā ziņojuma veidlapa) un <b>vienlaikus</b> iesniedz precizētu gada deklarāciju.</p>`;
+    html += `<div class="row" style="align-items:flex-end">${piem > 0.005 ? summaLauks(piem, 'Piemaksāts, €') : ''}${datLauks}<button id="atzLabots">${piem > 0.005 ? 'Labots un piemaksāts' : 'Labots EDS'}</button>${pecTermina ? '<button id="atzIesniegums" title="Ziņojums labots pēc termiņa ar iesniegumu EDS sadaļā Sarakste ar VID">Labots ar VID iesniegumu</button>' : ''}${opc.cet ? '<button id="atzTeksts" type="button">Iesnieguma teksts VID</button>' : ''}</div>`;
   } else if (zin > 0.005 && sam < zin - 0.005) {
     html += `<p class="note">Vēl jāsamaksā ${naudaLv(zin - sam)} €.</p><div class="row" style="align-items:flex-end">${summaLauks(zin - sam)}${datLauks}<button id="atzPiemaksa">Samaksāts</button></div>`;
   } else if (zin < -0.005 && sam > zin + 0.005) {
@@ -1163,13 +1280,26 @@ function samaksasPanelis(kods, aprek, { kadMaksa, kadBez, labotLidz } = {}) {
   }
   return html + '</div>';
 }
-function piesaistitSamaksasPaneli(kods, aprek) {
+function piesaistitSamaksasPaneli(kods, aprek, cet = null) {
   const el = $('#atzP'); if (!el) return; piesaistitDatumus(el);
   const dat = () => $('#atzP [name="atzDat"]')?.value || sodien(), summa = () => ($('#atzSumma') ? r2(sk($('#atzSumma').value)) : 0);
   const atz = () => { dati.samaksas ??= {}; return dati.samaksas[kods]; }, pievienot = (s) => { if (Math.abs(s) > 0.005) (atz().maksajumi ??= []).push({ summa: s, datums: dat() }); };
   if ($('#atzOk')) $('#atzOk').onclick = () => { dati.samaksas ??= {}; dati.samaksas[kods] = { zinots: r2(aprek), maksajumi: [] }; pievienot(aprek > 0.005 ? summa() : 0); saglabatUnRadit('Atzīmēts'); };
   if ($('#atzAtcelt')) $('#atzAtcelt').onclick = () => { if (!confirm('Noņemt atzīmi „Iesniegts un samaksāts”?')) return; delete dati.samaksas[kods]; saglabatUnRadit('Atzīme noņemta'); };
   if ($('#atzLabots')) $('#atzLabots').onclick = () => { atz().zinots = r2(aprek); pievienot(summa()); saglabatUnRadit('Atzīmēts'); };
+  if ($('#atzIesniegums')) $('#atzIesniegums').onclick = () => {
+    const a = atz(), vecais = r2(Number(a.zinots) || 0), jauns = r2(aprek), g = cet && dati.gadi?.[cet.gads];
+    if (g && g.vsaoiDeklareta !== undefined && g.vsaoiDeklareta !== '') {
+      const tagad = r2(sk(g.vsaoiDeklareta)), jaunaD06 = r2(tagad + jauns - vecais);
+      if (Math.abs(jaunaD06 - tagad) > 0.004 && confirm(`Gada deklarācijā VSAOI (D06) tagad ir ${eds(tagad)} €. Mainīt uz ${eds(jaunaD06)} € (starpība ${eds(jauns - vecais)} €)?\n\nOK = mainīt. Atcelt = atstāt D06 kā ir (ja to jau esi izlabojis).`)) g.vsaoiDeklareta = jaunaD06;
+    }
+    a.zinots = jauns; a.labots = { datums: dat(), zinotsPirms: vecais }; pievienot(summa()); saglabatUnRadit('Atzīmēts: labots ar VID iesniegumu');
+  };
+  if ($('#atzTeksts')) $('#atzTeksts').onclick = async () => {
+    const a = dati.samaksas?.[kods], t = iesniegumaTeksts({ gads: cet.gads, ceturksnis: cet.c, z: cet.z, iesniegtaisKopa: Number(a?.labots?.zinotsPirms ?? a?.zinots) || 0, ieraksti: cet.ieraksti });
+    const id = await dialogs({ virsraksts: 'Iesnieguma teksts VID (EDS → Sarakste ar VID)', teksts: t, pogas: [{ id: 'kopet', teksts: 'Kopēt tekstu' }, { id: 'aizvert', teksts: 'Aizvērt' }] });
+    if (id === 'kopet') { try { await navigator.clipboard.writeText(t); toast('Teksts nokopēts'); } catch { toast('Neizdevās nokopēt'); } }
+  };
   if ($('#atzPiemaksa')) $('#atzPiemaksa').onclick = () => { pievienot(summa()); saglabatUnRadit('Atzīmēts'); };
   if ($('#atzAtmaksa')) $('#atzAtmaksa').onclick = () => { pievienot(-summa()); saglabatUnRadit('Atzīmēts'); };
 }
@@ -1185,7 +1315,7 @@ function skatsCeturksnis(v) {
   v.innerHTML = `<h2>Pašnodarbinātā ziņojums</h2>
   <div class="row" style="margin-bottom:14px">${gaduIzvele('g', izvGads)}
   <label>Ceturksnis<select id="c">${[1, 2, 3, 4].map((c) => `<option value="${c}" ${c === izvCet ? 'selected' : ''}>${c}. ceturksnis</option>`).join('')}</select></label></div>
-  ${provBaneris(izvGads)}
+  ${provBaneris(izvGads)}${izverteBaneris(izvGads)}
   <p class="note">Taksācijas periods: <b>${izvGads}. gada ${izvCet}. ceturksnis</b> · Apdrošinātās personas statuss: PN – Pašnodarbinātais. Uzklikšķini uz skaitļa, lai to nokopētu.</p>
   <div class="tbl eds"><table><thead><tr><th rowspan="2">Rādītāji</th><th colspan="3" style="text-align:center">Ceturkšņa mēnesis</th><th rowspan="2" class="n">Kopā</th></tr><tr><th class="n">1</th><th class="n">2</th><th class="n">3</th></tr></thead><tbody>
     ${rinda('Valsts sociālās apdrošināšanas obligāto iemaksu objekts', 'objekts')}
@@ -1195,7 +1325,7 @@ function skatsCeturksnis(v) {
     <tr><td><b>Aprēķinātās valsts sociālās apdrošināšanas obligātās iemaksas kopā</b></td><td colspan="3"></td><td class="n c" data-k="${eds(q.jaMaksa)}"><b>${eds(q.jaMaksa)}</b></td></tr>
   </tbody></table></div>
   <p>Iesniegt EDS līdz <b>${datumsLv(tr.iesniegt)}</b>, samaksāt <span class="hl">${naudaLv(q.jaMaksa)} €</span> līdz <b>${datumsLv(tr.samaksat)}</b> Labot ziņojumu var līdz ${datumsLv(tr.labotLidz)}</p>
-  ${samaksasPanelis(ceturksnaAtslega(izvGads, izvCet), q.jaMaksa, { kadMaksa: 'Kad ziņojums iesniegts EDS un samaksāts:', kadBez: 'Kad ziņojums iesniegts EDS:', labotLidz: tr.labotLidz })}
+  ${samaksasPanelis(ceturksnaAtslega(izvGads, izvCet), q.jaMaksa, { kadMaksa: 'Kad ziņojums iesniegts EDS un samaksāts:', kadBez: 'Kad ziņojums iesniegts EDS:', labotLidz: tr.labotLidz, cet: true })}
   <h3>No kā tas sastāv</h3>
   <div class="tbl"><table><thead><tr><th>Datums</th><th>Maksātājs</th><th>Darba veids</th><th class="n">Ieņēmumi</th><th class="n">Nosacītie izdevumi</th><th class="n">Ienākums</th></tr></thead><tbody>
   ${menesi.map((x) => { const mi = ier.filter((e) => gadsNo(e.datums) === izvGads && Number(e.datums.slice(5, 7)) === x.menesis).sort((a, b) => a.datums.localeCompare(b.datums));
@@ -1207,7 +1337,7 @@ function skatsCeturksnis(v) {
   Minimālā alga ${izvGads}. gadā: ${naudaLv(n.minimalaAlga)} €. Ja mēneša ienākums to sasniedz, maksā ${eds(n.vsaoiLikme)} % no minimālās algas un 10 % no pārējā; ja nesasniedz, tikai 10 %.</p>`;
   $('#g').onchange = (e) => { izvGads = Number(e.target.value); radit(); };
   $('#c').onchange = (e) => { izvCet = Number(e.target.value); radit(); };
-  piesaistitSamaksasPaneli(ceturksnaAtslega(izvGads, izvCet), q.jaMaksa);
+  piesaistitSamaksasPaneli(ceturksnaAtslega(izvGads, izvCet), q.jaMaksa, { gads: izvGads, c: izvCet, z: q, ieraksti: ier.filter((e) => gadsNo(e.datums) === izvGads && Math.ceil(Number(e.datums.slice(5, 7)) / 3) === izvCet) });
   $$('[data-k]').forEach((td) => td.onclick = () => kopet(td.dataset.k));
 }
 
@@ -1219,7 +1349,7 @@ function skatsDeklaracija(v) {
   const ievade = (k, nos) => `<label>${nos}<input data-g="${k}" inputmode="decimal" value="${h(g[k] ?? '')}"></label>`;
   const rinda = (nr, nos, x, b) => `<tr><td>${h(nos)}</td><td class="n">${nr}</td><td class="n c" data-k="${eds(x)}">${b ? '<b>' : ''}${eds(x)}${b ? '</b>' : ''}</td></tr>`;
   v.innerHTML = `<h2>Gada ienākumu deklarācija</h2>
-  <div class="row" style="margin-bottom:14px;align-items:flex-end">${gaduIzvele('g', deklGads)}<button id="parskats">Pārskats grāmatvedim (Excel)</button></div>${provBaneris(deklGads)}
+  <div class="row" style="margin-bottom:14px;align-items:flex-end">${gaduIzvele('g', deklGads)}<button id="parskats">Pārskats grāmatvedim (Excel)</button></div>${provBaneris(deklGads)}${izverteBaneris(deklGads)}
   <p class="note">Pārskatā ir žurnāls, ceturkšņu VSAOI, D3 un D lapa, visi bankas darījumi ar kategorijām, rēķini un līgumi, kā arī lapa „Kā aizpildīt EDS”. Aprēķini ir Excel formulas, tāpēc grāmatvedis var pārbaudīt katru skaitli.</p>
   ${vidPanelis(deklGads)}
   <h3>D3 · Ienākumi no saimnieciskās darbības</h3><p class="note">Šos skaitļus ievadi EDS. Uzklikšķini, lai nokopētu. Ja VID priekšaizpildījumā ir citi skaitļi, pareizie ir tie, kas balstīti uz tavu uzskaiti.</p>
@@ -1231,6 +1361,7 @@ function skatsDeklaracija(v) {
   <h3>Dati, ko EDS pievieno pats</h3><p class="note">${g.vidDekl ? `Aizpildīts no VID deklarācijas Nr. ${h(g.vidDekl.id)}. Ja vajag, vari labot.` : 'Ielādē VID deklarācijas XML (augstāk) vai ievadi tos no EDS. Ja neaizpildīsi, IIN aplēse nebūs pilnīga: galīgo IIN aprēķina EDS.'}</p>
   <div class="panel grid">${ievade('d1Apliekamie', 'D1 apliekamie (AKKA u. c.)')}${ievade('d1Ieturetais', 'D1 ieturētais nodoklis')}${ievade('citiNodokli', 'D1¹ starpība (19. rinda)')}
     ${ievade('dzivibasIemaksas', 'Dzīvības apdrošināšanas iemaksas')}${ievade('attaisnotie', 'Attaisnotie izdevumi (D4)')}${ievade('vsaoiDeklareta', 'VSAOI pēc iesniegtajiem ziņojumiem')}</div>
+  ${pienemumuPiezime(a, deklGads)}
   <p class="note">VSAOI pēc rīka aprēķina šim gadam: ${naudaLv(a.vsaoiAprekinata)} €. Ja iesniegtajos ziņojumos kopsumma bija cita, ieraksti to pēdējā laukā, jo EDS izmanto iesniegto.</p>
   <h3>D · Gada ienākumu deklarācija (aplēse)</h3>
   <div class="tbl eds"><table><thead><tr><th></th><th class="n">Rinda</th><th class="n">Summa</th></tr></thead><tbody>
@@ -1399,11 +1530,11 @@ function skatsIestatijumi(v) {
     <div class="row"><button id="drSinh">Sinhronizēt tagad</button><button id="drKopijas">Atjaunot no Drive rezerves kopijas…</button></div><div id="drKopSar"></div>`
     : `<p style="margin-top:0">Pieslēdz Google Drive, lai dati būtu drošībā un pieejami arī citās ierīcēs. Rīks redzēs tikai paša izveidotos failus.</p><div class="row"><button id="drSinh" class="primary">Pieslēgt Google Drive</button></div>`}
     <p class="note">Piekļuvi jebkurā brīdī vari atsaukt Google konta iestatījumos: myaccount.google.com/permissions. <a href="privatums.html">Privātuma politika</a></p></div>
-  <p class="note" style="margin-top:18px">Rīka versija ${VERSIJA}. Rīku var instalēt kā aplikāciju: iPhone Safari „Kopīgot → Pievienot sākuma ekrānam”, Mac Safari „Fails → Pievienot Dock”, Chrome — instalēšanas ikona adreses joslā.</p>
   ${noteikumuSadala()}
   <h3>Dati</h3><div class="panel"><p class="note" style="margin-top:0">Rezerves kopija satur visus tavus datus. Glabā to drošā vietā.</p>
     <div class="row"><button id="eksp">Lejupielādēt rezerves kopiju</button><label class="check" style="cursor:pointer"><span>Atjaunot no faila</span><input type="file" id="imp" accept=".json" hidden></label>
-    <button id="dzestVisu" class="link">${driveMeta().konts ? 'Dzēst datus no šī pārlūka (Drive paliek)' : 'Dzēst visus datus šajā pārlūkā'}</button></div></div>`;
+    <button id="dzestVisu" class="link">${driveMeta().konts ? 'Dzēst datus no šī pārlūka (Drive paliek)' : 'Dzēst visus datus šajā pārlūkā'}</button></div></div>
+  <p class="note" id="versijaRinda" style="margin-top:18px">Rīka versija ${VERSIJA}. Rīku var instalēt kā aplikāciju: iPhone Safari „Kopīgot → Pievienot sākuma ekrānam”, Mac Safari „Fails → Pievienot Dock”, Chrome — instalēšanas ikona adreses joslā.</p>`;
   piesaistitNoteikumus();
   const f = $('#pf'); let jaunsLogo = null;
   f.onsubmit = (e) => {

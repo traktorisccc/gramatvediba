@@ -53,10 +53,13 @@ export function gadaLauki(v) {
  * Salīdzina VID deklarāciju ar rīka D3. Atgriež { pareizi, rindas: [{ lapa, rinda, nosaukums, vid, pareizi, darbiba }], soli, piezimes }.
  * darbiba: 'ievadit' — jāieraksta EDS; 'parbaudit' — EDS pārrēķina pats, jāpārbauda; 'sakrit'.
  */
-export function salidzinat(v, d3, n, vsaoiAprekinata) {
+export function salidzinat(v, d3, n, vsaoiAprekinata, d06Lietotaja) {
   const g = gadaLauki(v);
+  // D06: ja lietotājs rīkā labojis iesniegto VSAOI (piem., ar precizētu ziņojumu), pareizā ir viņa vērtība, nevis VID XML.
+  const d06Mainits = d06Lietotaja !== undefined && d06Lietotaja !== null && Math.abs(r2(d06Lietotaja) - r2(v.D['06'])) >= 0.005;
+  const d06 = d06Mainits ? r2(d06Lietotaja) : g.vsaoiDeklareta;
   const pareizi = gadaDeklaracija({ d3Apliekamie: d3.apliekamie, d1Apliekamie: g.d1Apliekamie, d1Ieturetais: g.d1Ieturetais, citiNodokli: g.citiNodokli,
-    vsaoi: g.vsaoiDeklareta, dzivibasIemaksas: g.dzivibasIemaksas, attaisnotie: g.attaisnotie }, n);
+    vsaoi: d06, dzivibasIemaksas: g.dzivibasIemaksas, attaisnotie: g.attaisnotie }, n);
   const R = n.d3Rindas, D = n.dRindas, rinda = (lapa, nr, nosaukums, vid, par, ievadit) => ({ lapa, rinda: nr, nosaukums, vid: r2(vid), pareizi: r2(par),
     darbiba: Math.abs(r2(vid) - r2(par)) < 0.005 ? 'sakrit' : ievadit ? 'ievadit' : 'parbaudit' });
   const rindas = [
@@ -64,7 +67,7 @@ export function salidzinat(v, d3, n, vsaoiAprekinata) {
     rinda('D3', R.izdevumi, 'Izdevumi, kas saistīti ar citiem saimnieciskās darbības veidiem', v.d3.izdevumi, d3.izdevumi, true),
     rinda('D3', R.apliekamie, 'Apliekamie ienākumi no saimnieciskās darbības', v.d3.apliekamie, d3.apliekamie),
     rinda('D', D.apliekamie, 'Latvijas Republikā gūtie apliekamie ienākumi', v.D['01'], pareizi.r1),
-    rinda('D', D.vsaoi, 'Valsts sociālās apdrošināšanas obligātās iemaksas', v.D['06'], pareizi.r6),
+    rinda('D', D.vsaoi, 'Valsts sociālās apdrošināšanas obligātās iemaksas', v.D['06'], pareizi.r6, d06Mainits),
     rinda('D', D.attaisnotie, 'Par izglītību, ārstnieciskajiem pakalpojumiem, ziedojumiem', v.D['08'], pareizi.r8),
     rinda('D', D.dzivibasApdr, 'Pensiju fondi, dzīvības apdrošināšana', v.D['09'], pareizi.r9),
     rinda('D', D.attaisnotieKopa, 'Attaisnotie izdevumi kopā', v.D['10'], pareizi.r10),
@@ -82,7 +85,8 @@ export function salidzinat(v, d3, n, vsaoiAprekinata) {
     'Paraksti un iesniedz.'
   ] : [];
   const piezimes = [];
-  if (vsaoiAprekinata !== undefined && Math.abs(r2(vsaoiAprekinata) - v.D['06']) >= 0.01)
+  if (d06Mainits) piezimes.push(`VSAOI (D06) rīkā ir ${eur(d06)}, VID versijā ${eur(v.D['06'])}. Precizēto deklarāciju iesniedz vienlaikus ar iesniegumu EDS sadaļā „Sarakste ar VID” par ceturkšņa ziņojuma precizēšanu.`);
+  else if (vsaoiAprekinata !== undefined && Math.abs(r2(vsaoiAprekinata) - v.D['06']) >= 0.01)
     piezimes.push(`VSAOI deklarācijā (${eur(v.D['06'])}) ņemta no tavos ceturkšņa ziņojumos deklarētā un atšķiras no rīka aprēķina (${eur(vsaoiAprekinata)}). Deklarācijā to nemaina: ja ziņojumi bija nepareizi, labo ziņojumus.`);
   if (v.d4.ziedojumi > 0) piezimes.push('Deklarācijā ir ziedojumi. Rīks tos aprēķinā neierobežo, tāpēc pārbaudi D lapas 8. rindu EDS.');
   if (pareizi.attaisnotieParnests > 0) piezimes.push(`Attaisnotie izdevumi par izglītību un ārstniecību ${eur(pareizi.attaisnotieParnests)} netiks izmantoti šogad un EDS tos pārnesīs uz nākamajiem gadiem.`);
